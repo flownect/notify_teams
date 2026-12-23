@@ -68,6 +68,10 @@
     .meta { color: #5c5c5c; font-size: 12px; margin-bottom: 2px; }
     .titre { font-weight: 650; }
     .detail { margin-top: 4px; color: #333; }
+    .actions { margin: 6px 0 0; padding-left: 18px; }
+    .commentaire { margin-top: 8px; padding-top: 8px; border-top: 1px solid #eceae4; }
+    .expediteur { font-weight: 650; }
+    .notif { margin-top: 6px; color: #5c5c5c; font-size: 12px; }
     .vide { color: #5c5c5c; margin: 0 0 10px; }
     .cadre { overflow-x: auto; background: #fff; border: 1px solid #d5d2cb; border-radius: 6px; }
     table { width: max-content; min-width: 100%; border-collapse: collapse; }
@@ -81,7 +85,6 @@
       border: 1px solid #b7bcc4;
       border-radius: 4px;
     }
-    td input[type="email"], .ajout input[type="email"] { width: 220px; }
     td button { padding: 4px 8px; font-size: 13px; }
     .id { font-family: ui-monospace, Consolas, monospace; font-size: 12px; white-space: nowrap; min-width: 280px; }
     .roles { font-size: 12px; color: #333; white-space: nowrap; }
@@ -106,11 +109,11 @@
 
   <section class="panneau" id="correspondances" role="tabpanel" aria-labelledby="tab-correspondances">
     <h2>Correspondances</h2>
-    <p class="vide">ID Planner, prénom et e-mail de notification. Les créateurs sans prénom apparaissent dès qu’ils sont vus sur une carte.</p>
+    <p class="vide">ID Planner et prénom. Les créateurs sans prénom apparaissent dès qu’ils sont vus sur une carte.</p>
     <div class="cadre">
       <table>
         <thead>
-          <tr><th>ID Planner</th><th>Prénom</th><th>E-mail</th><th>Rôles</th><th></th></tr>
+          <tr><th>ID Planner</th><th>Prénom</th><th>Rôles</th><th></th></tr>
         </thead>
         <tbody id="personnes"></tbody>
       </table>
@@ -118,7 +121,6 @@
     <form id="ajout" class="ajout" autocomplete="off">
       <input id="nouvel-id" placeholder="ID Planner" required>
       <input id="nouveau-prenom" placeholder="Prénom">
-      <input id="nouvel-email" type="email" placeholder="email@e-novate.fr">
       <button type="submit">Ajouter</button>
     </form>
     <div id="annuaire-statut" role="status"></div>
@@ -205,6 +207,13 @@
       return `Planner lu à ${heure(p.at)} · ${p.cartes} cartes · ${sync}. Lecture automatique toutes les heures de 9h à 18h.${prochaine} Stockage : ${s.stockage}.${conv} Mode test : aucun envoi Teams.`;
     }
 
+    let nomsConnus = {};
+
+    function nomAffiche(valeur) {
+      if (!valeur) return '';
+      return nomsConnus[valeur] || valeur;
+    }
+
     function carte(meta, titre, detail) {
       const a = document.createElement('article');
       const m = document.createElement('div');
@@ -223,6 +232,49 @@
       return a;
     }
 
+    function ticket(n) {
+      const a = document.createElement('article');
+      const m = document.createElement('div');
+      m.className = 'meta';
+      m.textContent = `${heure(n.date)} · test, non envoyé`;
+      const t = document.createElement('div');
+      t.className = 'titre';
+      t.textContent = n.titre || 'Carte';
+      a.append(m, t);
+      const actions = n.actions?.length
+        ? n.actions
+        : (n.commentaire ? [] : [n.message].filter(Boolean));
+      if (actions.length) {
+        const ul = document.createElement('ul');
+        ul.className = 'actions';
+        for (const action of actions) {
+          const li = document.createElement('li');
+          li.textContent = action;
+          ul.append(li);
+        }
+        a.append(ul);
+      }
+      if (n.commentaire?.message || n.raison === 'conversation_message' || n.raison === 'mention_conversation') {
+        const bloc = document.createElement('div');
+        bloc.className = 'commentaire';
+        const exp = document.createElement('div');
+        exp.className = 'expediteur';
+        exp.textContent = nomAffiche(n.commentaire?.auteur || n.auteur || 'Quelqu’un');
+        const msg = document.createElement('div');
+        msg.textContent = n.commentaire?.message || n.message || '';
+        bloc.append(exp, msg);
+        a.append(bloc);
+      }
+      const dest = (n.destinataires || []).map((d) => nomAffiche(d.nom || d.id)).filter(Boolean);
+      const pied = document.createElement('div');
+      pied.className = 'notif';
+      pied.textContent = dest.length
+        ? `À notifier : ${dest.join(', ')}`
+        : (n.statut === 'aucun_destinataire' ? 'Aucun assigné' : (n.raison === 'reponse_teams' ? 'À reporter dans Planner' : ''));
+      if (pied.textContent) a.append(pied);
+      return a;
+    }
+
     function grouperEvents(events) {
       const groupes = [];
       const index = new Map();
@@ -234,8 +286,15 @@
           groupes.push(groupe);
         }
         const groupe = index.get(cle);
-        groupe.lignes.push(`${LIBELLES[e.type] || e.type} · ${texte(e)}`);
-        if (e.createur) groupe.createur = e.createur;
+        if (e.type === 'conversation_message') {
+          groupe.commentaire = {
+            auteur: nomAffiche(e.auteur) || e.auteur || 'Quelqu’un',
+            message: e.message || ''
+          };
+        } else {
+          groupe.lignes.push(texte({ ...e, personne: nomAffiche(e.personne), createur: nomAffiche(e.createur) }));
+        }
+        if (e.createur) groupe.createur = nomAffiche(e.createur);
       }
       return groupes;
     }
@@ -245,11 +304,14 @@
         $('events').innerHTML = '<p class="vide">Aucun événement pour le moment. Le premier passage sert d\'instantané : bougez ou attribuez une carte dans Planner, puis cliquez sur Rafraîchir.</p>';
         return;
       }
-      $('events').replaceChildren(...grouperEvents(events).map((g) => carte(
-        heure(g.date),
-        g.titre,
-        `${g.lignes.join(' · ')}${g.createur ? ' · Créateur : ' + g.createur : ''}`
-      )));
+      $('events').replaceChildren(...grouperEvents(events).map((g) => ticket({
+        date: g.date,
+        titre: g.titre,
+        actions: g.lignes,
+        commentaire: g.commentaire,
+        raison: g.commentaire ? 'conversation_message' : null,
+        createur: g.createur
+      })));
     }
 
     function afficherNotifs(notifs) {
@@ -257,17 +319,15 @@
         $('notifs').innerHTML = '<p class="vide">Aucune notification de test. Les changements d\'une même carte sont regroupés dans un seul message par destinataire.</p>';
         return;
       }
-      $('notifs').replaceChildren(...notifs.map((n) => {
-        const dest = n.destinataire
-          ? `Notifier ${n.destinataire}${n.destinataireEmail ? ' <' + n.destinataireEmail + '>' : ' (e-mail manquant)'}`
-          : (n.statut === 'aucun_destinataire' ? 'Aucun assigné' : 'À reporter dans Planner');
-        const createur = n.createur ? ` · Créateur : ${n.createur}` : '';
-        return carte(
-          `${heure(n.date)} · ${RAISONS[n.raison] || n.raison} · test, non envoyé`,
-          dest,
-          `${(n.message || '').replace(/\n/g, ' · ')}${createur}`
-        );
-      }));
+      const tickets = [];
+      const vus = new Set();
+      for (const n of notifs) {
+        const cle = `${n.date}|${n.carteId}|${n.raison}|${n.message}`;
+        if (vus.has(cle) && n.raison !== 'conversation_message' && n.raison !== 'mention_conversation') continue;
+        vus.add(cle);
+        tickets.push(ticket(n));
+      }
+      $('notifs').replaceChildren(...tickets);
     }
 
     const ROLES = { assigne: 'Assigné', createur: 'Créateur' };
@@ -281,10 +341,6 @@
       const prenom = document.createElement('input');
       prenom.value = p.prenom || '';
       prenom.setAttribute('aria-label', `Prénom de ${p.plannerId}`);
-      const email = document.createElement('input');
-      email.type = 'email';
-      email.value = p.email || '';
-      email.setAttribute('aria-label', `E-mail de ${p.prenom || p.plannerId}`);
       const roles = document.createElement('td');
       roles.className = 'roles';
       roles.textContent = (p.roles || []).map((r) => ROLES[r] || r).join(', ') || '—';
@@ -297,7 +353,7 @@
           const res = await fetch('/api/personnes', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ plannerId: p.plannerId, prenom: prenom.value, email: email.value, roles: p.roles || [] })
+            body: JSON.stringify({ plannerId: p.plannerId, prenom: prenom.value, roles: p.roles || [] })
           });
           if (siDeconnecte(res)) return;
           const data = await res.json();
@@ -310,12 +366,10 @@
         save.disabled = false;
       };
       const tdPrenom = document.createElement('td');
-      const tdEmail = document.createElement('td');
       const tdAction = document.createElement('td');
       tdPrenom.append(prenom);
-      tdEmail.append(email);
       tdAction.append(save);
-      tr.append(id, tdPrenom, tdEmail, roles, tdAction);
+      tr.append(id, tdPrenom, roles, tdAction);
       return tr;
     }
 
@@ -331,6 +385,10 @@
       const res = await fetch('/api/personnes');
       if (siDeconnecte(res)) return;
       const personnes = await res.json();
+      nomsConnus = {};
+      for (const p of personnes) {
+        if (p.prenom) nomsConnus[p.plannerId] = p.prenom;
+      }
       personnes.sort((a, b) => Number(!a.prenom) - Number(!b.prenom) || String(a.prenom || a.plannerId).localeCompare(String(b.prenom || b.plannerId), 'fr'));
       $('personnes').replaceChildren(...personnes.map(lignePersonne));
     }
@@ -342,8 +400,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           plannerId: $('nouvel-id').value,
-          prenom: $('nouveau-prenom').value,
-          email: $('nouvel-email').value
+          prenom: $('nouveau-prenom').value
         })
       });
       if (siDeconnecte(res)) return;

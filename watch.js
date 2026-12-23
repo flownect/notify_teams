@@ -1,7 +1,7 @@
 // Compare deux lectures Planner et produit les événements de déplacement / attribution.
 
 const crypto = require('node:crypto');
-const { notifsCarte, texteBrut, mentionsDans, notifsMentions, notifReponseTeams } = require('./notify');
+const { notifsCarte, ticketCommentaire, texteBrut, mentionsDans, notifsMentions, notifReponseTeams } = require('./notify');
 
 function memeListe(a = [], b = []) {
   if (a.length !== b.length) return false;
@@ -138,11 +138,43 @@ function createWatch({ planner, store, env, log = console, annuaire = null }) {
   let enCours = null;
   let dernieresCartes = {};
 
-  async function suivreConversations(cartes, premier) {
-    if (!planner.lirePosts) return 'indisponible';
+  async function journaliserConversation(carte, post) {
+    const texte = post.texte || texteBrut(post.html);
+    const event = evenement('conversation_message', carte, {
+      auteur: post.auteur || null,
+      message: texte,
+      nouveauStatut: carte.bucketName
+    });
+    await store.ajouterEvenement(event);
+    await store.ajouterNotif(ticketCommentaire({ carte, post: { ...post, texte } }));
+    log.log(`Planner conversation_message : ${carte.titre}`);
+    const noms = typeof planner.noms === 'function' ? await planner.noms() : {};
+    const mentions = mentionsDans(texte, noms);
+    for (const n of notifsMentions({ carte, post: { ...post, texte }, mentions })) {
+      await store.ajouterNotif(n);
+      log.log(`Notif test mention → ${n.destinataire} : ${carte.titre}`);
+    }
+  }
+
+  async function suivreConversations(cartes, snapshotAvant, premier) {
+    const journaliserNouveauxFils = async () => {
+      if (premier || !snapshotAvant) return;
+      for (const carte of Object.values(cartes)) {
+        const prec = snapshotAvant[carte.id];
+        if (carte.conversationThreadId && carte.conversationThreadId !== prec?.conversationThreadId) {
+          await journaliserConversation(carte, {
+            auteur: null,
+            texte: 'Conversation de tâche démarrée'
+          });
+        }
+      }
+    };
+    if (!planner.lirePosts) {
+      await journaliserNouveauxFils();
+      return 'indisponible';
+    }
     const avant = await store.lireFils();
     const fils = {};
-    const noms = typeof planner.noms === 'function' ? await planner.noms() : {};
     try {
       for (const carte of Object.values(cartes)) {
         if (!carte.conversationThreadId) continue;
@@ -153,24 +185,14 @@ function createWatch({ planner, store, env, log = console, annuaire = null }) {
         const connus = new Set(avant[carte.conversationThreadId] || []);
         for (const post of posts) {
           if (connus.has(post.id)) continue;
-          const texte = texteBrut(post.html);
-          const event = evenement('conversation_message', carte, {
-            auteur: post.auteur,
-            message: texte,
-            nouveauStatut: carte.bucketName
-          });
-          await store.ajouterEvenement(event);
-          const mentions = mentionsDans(texte, noms);
-          for (const n of notifsMentions({ carte, post: { ...post, texte }, mentions })) {
-            await store.ajouterNotif(n);
-            log.log(`Notif test mention → ${n.destinataire} : ${carte.titre}`);
-          }
+          await journaliserConversation(carte, post);
         }
       }
       await store.ecrireFils(fils);
       return 'ok';
     } catch (e) {
       if (e.status === 403) {
+        await journaliserNouveauxFils();
         log.log('Conversations de tâche inaccessibles : Group-Conversation.Read.All manquant');
         return 'interdit';
       }
@@ -207,7 +229,7 @@ function createWatch({ planner, store, env, log = console, annuaire = null }) {
             log.log(`Notif test → ${n.destinataire || 'aucun'} : ${n.message}`);
           }
         }
-        const conversations = await suivreConversations(cartes, premier || !(await store.lireFils()));
+        const conversations = await suivreConversations(cartes, avant, premier || !(await store.lireFils()));
         await store.ecrireSnapshot(cartes);
         dernier = {
           ok: true,

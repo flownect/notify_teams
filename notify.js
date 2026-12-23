@@ -39,34 +39,57 @@ function destinatairesCarte(events, carte) {
   return [...ids];
 }
 
+function personnesNotif(ids, noms = {}, emails = {}) {
+  return ids.map((id) => ({
+    id,
+    nom: noms[id] || id,
+    email: emails[id] || null
+  }));
+}
+
 function notifsCarte(events, carte, noms = {}, emails = {}) {
   if (!events.length) return [];
   const raisons = [...new Set(events.map((e) => e.type))];
-  const message = messageCarte(events, carte);
-  const destinataires = destinatairesCarte(events, carte);
-  const base = {
+  const actions = events.map(ligneEvenement);
+  const ids = destinatairesCarte(events, carte);
+  const destinataires = personnesNotif(ids, noms, emails);
+  return [logNotif({
     raison: raisons.length === 1 ? raisons[0] : 'carte_modifiee',
     raisons,
     carteId: carte?.id || events[0].carteId,
     titre: carte?.titre || events[0].titre,
-    message,
+    actions,
+    message: actions.join(' · '),
     createurId: carte?.createurId || null,
-    createur: carte?.createurNom || events.find((e) => e.createur)?.createur || null
-  };
-  if (!destinataires.length) {
-    return [logNotif({ ...base, statut: 'aucun_destinataire', destinataire: null })];
-  }
-  return destinataires.map((id) => logNotif({
-    ...base,
-    statut: 'a_notifier',
-    destinataireId: id,
-    destinataire: noms[id] || id,
-    destinataireEmail: emails[id] || null
-  }));
+    createur: noms[carte?.createurId] || carte?.createurNom || events.find((e) => e.createur)?.createur || null,
+    destinataires,
+    destinataire: destinataires.map((d) => d.nom).join(', ') || null,
+    statut: destinataires.length ? 'a_notifier' : 'aucun_destinataire'
+  })];
 }
 
 function notifsDeplacement(event, carte, noms = {}, emails = {}) {
-  return notifsCarte([event], carte, noms, emails);
+  return notifsCarte([{ ...event, type: event.type || 'carte_deplacee' }], carte, noms, emails);
+}
+
+function ticketCommentaire({ carte, post }) {
+  return logNotif({
+    raison: 'conversation_message',
+    statut: 'a_notifier',
+    carteId: carte.id,
+    titre: carte.titre,
+    actions: [],
+    commentaire: {
+      auteur: post.auteur || 'Quelqu’un',
+      message: post.texte || ''
+    },
+    message: post.texte || '',
+    auteur: post.auteur || null,
+    createurId: carte.createurId || null,
+    createur: carte.createurNom || null,
+    destinataires: [],
+    destinataire: null
+  });
 }
 
 function texteBrut(html) {
@@ -119,4 +142,4 @@ function notifReponseTeams({ carteId, titre, auteur, texte }) {
   });
 }
 
-module.exports = { notifsDeplacement, notifsCarte, messageCarte, texteBrut, mentionsDans, notifsMentions, notifReponseTeams };
+module.exports = { notifsDeplacement, notifsCarte, messageCarte, ticketCommentaire, texteBrut, mentionsDans, notifsMentions, notifReponseTeams };

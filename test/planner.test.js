@@ -29,8 +29,8 @@ test('un déplacement prépare une notif test par assigné', () => {
   });
   const event = { type: 'carte_deplacee', ancienStatut: 'En cours', nouveauStatut: 'À valider', titre: 'Campagne X' };
   const logs = notifsDeplacement(event, carteAssignee, { u1: 'Sami', u2: 'Nelly' });
-  assert.equal(logs.length, 2);
-  assert.deepEqual(logs.map((l) => l.destinataire).sort(), ['Nelly', 'Sami']);
+  assert.equal(logs.length, 1);
+  assert.deepEqual(logs[0].destinataires.map((d) => d.nom).sort(), ['Nelly', 'Sami']);
   assert.equal(logs[0].createur, 'Charles');
   assert.equal(logs[0].envoi, 'non_envoye');
 });
@@ -46,11 +46,13 @@ test('plusieurs changements d\'une carte tiennent dans un seul message', () => {
     { type: 'carte_attribuee', titre: 'Campagne X', personne: 'Nelly', personneId: 'u2' }
   ];
   const logs = notifsCarte(events, carteAssignee, { u1: 'Sami', u2: 'Nelly' });
-  assert.equal(logs.length, 2);
+  assert.equal(logs.length, 1);
   assert.equal(logs[0].raison, 'carte_modifiee');
-  assert.match(logs[0].message, /Déplacée de « En cours » à « À valider »/);
-  assert.match(logs[0].message, /Attribuée à Nelly/);
-  assert.equal(logs[0].message, logs[1].message);
+  assert.equal(logs[0].titre, 'Campagne X');
+  assert.deepEqual(logs[0].actions, [
+    'Déplacée de « En cours » à « À valider »',
+    'Attribuée à Nelly'
+  ]);
 });
 
 test('détecte une mention dans une conversation', () => {
@@ -128,10 +130,40 @@ test('un déplacement et une attribution produisent une notif compilée', async 
   const events = await store.listerEvenements();
   assert.equal(events.length, 2);
   const notifs = await store.listerNotifs();
-  assert.equal(notifs.length, 2);
+  assert.equal(notifs.length, 1);
   assert.equal(notifs[0].raison, 'carte_modifiee');
-  assert.match(notifs[0].message, /Déplacée/);
-  assert.match(notifs[0].message, /Attribuée à Nelly/);
+  assert.equal(notifs[0].titre, 'Campagne X');
+  assert.match(notifs[0].actions.join(' '), /Déplacée/);
+  assert.match(notifs[0].actions.join(' '), /Attribuée à Nelly/);
+});
+
+test('une conversation de tâche est journalisée même sans lecture des posts', async () => {
+  const store = memoryStore();
+  await store.init();
+  let lecture = { t1: carte({ assigneeIds: ['u1'], assigneeNames: ['Sami'] }) };
+  const watch = createWatch({
+    planner: {
+      lirePlan: async () => lecture,
+      lirePosts: async () => {
+        const err = new Error('Denied');
+        err.status = 403;
+        throw err;
+      },
+      noms: () => ({ u1: 'Sami' })
+    },
+    store,
+    env: {},
+    log: { log() {}, error() {} }
+  });
+  await watch.sync();
+  lecture = { t1: carte({ assigneeIds: ['u1'], assigneeNames: ['Sami'], conversationThreadId: 'fil-1' }) };
+  await watch.sync();
+  const events = await store.listerEvenements();
+  assert.equal(events[0].type, 'conversation_message');
+  const notifs = await store.listerNotifs();
+  assert.equal(notifs[0].raison, 'conversation_message');
+  assert.equal(notifs[0].titre, 'Campagne X');
+  assert.equal(notifs[0].commentaire.message, 'Conversation de tâche démarrée');
 });
 
 test('la lecture Planner suit la fenêtre 9h-18h', () => {
@@ -190,6 +222,7 @@ test('la page d\'accueil expose la section Events', async (t) => {
   assert.match(html, /Events/);
   assert.match(html, /Logs de test/);
   assert.match(html, /Correspondances/);
+  assert.doesNotMatch(html, /E-mail/);
   assert.match(html, /Rafraîchir/);
   assert.match(html, /role="tablist"/);
   const personnes = await (await fetch(url + '/api/personnes', { headers: { cookie } })).json();
