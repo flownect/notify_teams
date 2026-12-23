@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard de test - Studio Notify</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; font-family: system-ui, sans-serif; background: #f4f5f7; color: #1a1a1a; }
+  h1 { margin: 0 0 16px; font-size: 22px; }
+  form { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+  label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; flex: 1 1 240px; }
+  input { font: inherit; font-weight: 400; padding: 9px; border: 1px solid #767b85; border-radius: 6px; width: 100%; }
+  #statut { min-height: 44px; padding: 11px; border: 1px solid #c3c7ce; border-radius: 6px; background: #fff; margin-bottom: 20px; }
+  #tableau { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
+  section { background: #e6e8ec; border-radius: 8px; padding: 12px; min-height: 180px; }
+  h2 { font-size: 15px; margin: 0 0 12px; }
+  article { background: #fff; border-radius: 6px; padding: 12px; margin-bottom: 12px; border: 1px solid #c3c7ce; }
+  article h3 { font-size: 15px; margin: 0 0 10px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  button { font: inherit; font-size: 13px; padding: 8px 10px; border: 1px solid #1f3a5f; border-radius: 6px; background: #1f3a5f; color: #fff; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: wait; }
+  :focus-visible { outline: 3px solid #1a73e8; outline-offset: 2px; }
+  .commentaire { margin: 10px 0 0; padding-top: 10px; border-top: 1px solid #d9dce1; font-size: 14px; overflow-wrap: anywhere; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>Dashboard de test</h1>
+<form autocomplete="off">
+  <label>Clé (CLE_OUTIL)<input id="cle" type="password" autocomplete="off"></label>
+  <label>E-mail de la personne à notifier<input id="email" type="email" placeholder="prenom@e-novate.fr"></label>
+</form>
+<div id="statut" role="status">Remplissez les deux champs, puis déplacez une carte.</div>
+<div id="tableau"></div>
+<script>
+const COLONNES = ['En cours', 'À valider', 'Terminé'];
+const cartes = [
+  { id: 'test-1', titre: 'Campagne X', statut: 'En cours' },
+  { id: 'test-2', titre: 'Campagne Y', statut: 'À valider' }
+];
+const MESSAGES = {
+  envoye: '✓ Notification envoyée',
+  app_non_installee: '✗ Cette personne n\'a pas encore ajouté l\'app dans Teams',
+  erreur: '✗ Teams a refusé l\'envoi : regardez les logs Railway'
+};
+let commentaires = [], occupe = false;
+const $ = (id) => document.getElementById(id);
+const el = (tag, texte) => { const e = document.createElement(tag); if (texte) e.textContent = texte; return e; };
+const dire = (t) => { $('statut').textContent = t; };
+$('cle').value = sessionStorage.getItem('cle') || '';
+$('email').value = sessionStorage.getItem('email') || '';
+for (const id of ['cle', 'email']) $(id).addEventListener('input', () => sessionStorage.setItem(id, $(id).value.trim()));
+document.querySelector('form').addEventListener('submit', (e) => e.preventDefault());
+
+function afficher() {
+  $('tableau').replaceChildren(...COLONNES.map((nom) => {
+    const col = el('section');
+    col.append(el('h2', nom));
+    for (const c of cartes.filter((x) => x.statut === nom)) {
+      const a = el('article'), actions = el('div');
+      actions.className = 'actions';
+      for (const cible of COLONNES.filter((x) => x !== nom)) {
+        const b = el('button', '→ ' + cible);
+        b.type = 'button';
+        b.disabled = occupe;
+        b.setAttribute('aria-label', `Déplacer ${c.titre} vers ${cible}`);
+        b.onclick = () => deplacer(c, cible);
+        actions.append(b);
+      }
+      a.append(el('h3', c.titre), actions);
+      for (const r of commentaires.filter((x) => x.carteId === c.id)) {
+        const p = el('p', `${r.auteur} (via Teams), ${new Date(r.date).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}\n${r.texte}`);
+        p.className = 'commentaire';
+        a.append(p);
+      }
+      col.append(a);
+    }
+    return col;
+  }));
+}
+
+const entetes = () => ({ 'Content-Type': 'application/json', Authorization: 'Bearer ' + $('cle').value.trim() });
+
+async function deplacer(c, cible) {
+  const email = $('email').value.trim().toLowerCase();
+  if (!$('cle').value.trim() || !email) return dire('✗ Remplissez la clé et l\'e-mail.');
+  const ancien = c.statut;
+  c.statut = cible; occupe = true; afficher(); dire('Envoi en cours…');
+  try {
+    const res = await fetch('/api/notifications', {
+      method: 'POST', headers: entetes(),
+      body: JSON.stringify({
+        evenementId: crypto.randomUUID(), type: 'carte_deplacee',
+        carte: { id: c.id, titre: c.titre, url: `https://${location.host}/test` },
+        ancienStatut: ancien, nouveauStatut: cible, auteur: 'Dashboard de test', destinataires: [email]
+      })
+    });
+    const d = await res.json();
+    if (res.status === 401) dire('✗ Clé incorrecte');
+    else dire(d.info || MESSAGES[d.resultats?.[email]] || '✗ ' + (d.erreur || (d.erreurs || []).join(', ') || 'Réponse inattendue'));
+  } catch { dire('✗ Le bot ne répond pas'); }
+  occupe = false; afficher();
+}
+
+setInterval(async () => {
+  if (!$('cle').value.trim() || occupe || document.hidden) return;
+  try {
+    const res = await fetch('/api/test/commentaires', { headers: entetes() });
+    if (!res.ok) return;
+    const recus = await res.json();
+    if (JSON.stringify(recus) !== JSON.stringify(commentaires)) { commentaires = recus; afficher(); }
+  } catch {}
+}, 3000);
+afficher();
+</script>
+</body>
+</html>
