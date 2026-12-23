@@ -1,0 +1,143 @@
+[
+  {
+    "plannerId": "15aaa9e3-4d59-4b7a-98e4-462dfe98a15c",
+    "prenom": "",
+    "email": "",
+    "roles": [
+      "createur"
+    ]
+  },
+  {
+    "plannerId": "1a97e37d-5e1f-49cd-9175-6d348b1572fd",
+    "prenom": "",
+    "email": "",
+    "roles": [
+      "createur"
+    ]
+  },
+  {
+    "plannerId": "236cc4b3-25be-4677-a1c3-1756284fc415",
+    "prenom": "",
+    "email": "",
+    "roles": [
+      "createur"
+    ]
+  },
+  {
+    "plannerId": "2dfd880e-a31e-4fe8-a04a-ae2064930855",
+    "prenom": "",
+    "email": "",
+    "roles": [
+      "createur"
+    ]
+  },
+  {
+    "plannerId": "427da9de-2ffe-415a-b4df-86ad59380177",
+    "prenom": "",
+    "email": "",
+    "roles": [
+      "createur"
+    ]
+  },
+  {
+    "plannerId": "5535ceb0-adb9-4153-bc32-b91d1d4ded5b",
+    "prenom": "",
+    "email": "",
+    "roles": [
+      "createur"
+    ]
+  },
+  {
+    "plannerId": "6Is2Oc63xE6TqumhpEsDP5gAJh0z",
+    "prenom": "",
+    "email": "",
+    "roles": [
+      "assigne"
+    ]
+  },
+  {
+    "plannerId": "7a1f0ed6-8173-4141-a267-ab820a9260e3",
+    "prenom": "",
+    "email": "",
+    "roles": [
+      "createur"
+    ]
+  },
+  {
+    "plannerId": "8f664f7c-46c2-4e36-9df6-9a5a292c49bd",
+    "prenom": "",
+    "email": "",
+    "roles": [
+      "createur"
+    ]
+  },
+  {
+    "plannerId": "a57f9be7-4a5c-42af-a447-27c06e8e6060",
+    "prenom": "",
+    "email": "",
+    "roles": [
+      "createur"
+    ]
+  },
+  {
+    "plannerId": "a80a3ea6-48a8-4807-943f-c613f33dd0f0",
+    "prenom": "Charles",
+    "email": "",
+    "roles": [
+      "assigne",
+      "createur"
+    ]
+  },
+  {
+    "plannerId": "ea82f5f2-5f1b-45df-8194-60e4c94bd98a",
+    "prenom": "",
+    "email": "",
+    "roles": [
+      "createur"
+    ]
+  },
+  {
+    "plannerId": "ff004c97-e3e3-4d47-8f8d-d19e7ce1a9ff",
+    "prenom": "Eliot",
+    "email": "",
+    "roles": [
+      "assigne",
+      "createur"
+    ]
+  },
+  {
+    "plannerId": "f909748a-4734-4b81-970d-af42476f9e15",
+    "prenom": "",
+    "email": "",
+    "roles": [
+      "createur"
+    ]
+  },
+  {
+    "plannerId": "0d840937-9549-4f8f-8c7e-432345cb1001",
+    "prenom": "Nelly",
+    "email": "",
+    "roles": [
+      "assigne",
+      "createur"
+    ]
+  },
+  {
+    "plannerId": "0c474f6d-85f1-4515-866b-0fc436b4794b",
+    "prenom": "Sacha",
+    "email": "",
+    "roles": [
+      "assigne",
+      "createur"
+    ]
+  },
+  {
+    "plannerId": "e63f7529-472a-4581-a56b-311a01d2fa2e",
+    "prenom": "Sami",
+    "email": "",
+    "roles": [
+      "assigne",
+      "createur"
+    ]
+  }
+]

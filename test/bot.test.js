@@ -130,6 +130,6 @@ test('désinstallation : plus aucun envoi', async (t) => {
 
 test('la page de contrôle liste les variables manquantes', async (t) => {
   const b = await demarrer(t, { BOT_SECRET: '' });
-  const r = await (await fetch(b.url)).json();
+  const r = await (await fetch(b.url + '/health')).json();
   assert.deepEqual(r.variablesManquantes, ['BOT_SECRET']);
 });

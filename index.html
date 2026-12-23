@@ -5,23 +5,278 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Notify Teams</title>
   <style>
+    * { box-sizing: border-box; }
     body {
       margin: 0;
-      min-height: 100vh;
-      display: grid;
-      place-items: center;
+      padding: 24px;
       font-family: system-ui, sans-serif;
       background: #f5f4f0;
       color: #1a1a1a;
     }
-
-    h1 {
-      font-size: 3rem;
-      font-weight: 600;
+    header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px 20px; margin-bottom: 20px; }
+    h1 { margin: 0; font-size: 1.8rem; font-weight: 650; }
+    h2 { margin: 28px 0 12px; font-size: 1.1rem; }
+    #statut {
+      min-height: 44px;
+      padding: 11px 12px;
+      border: 1px solid #c3c7ce;
+      border-radius: 8px;
+      background: #fff;
+      margin-bottom: 20px;
     }
+    button {
+      font: inherit;
+      padding: 8px 12px;
+      border: 1px solid #1f3a5f;
+      border-radius: 6px;
+      background: #1f3a5f;
+      color: #fff;
+      cursor: pointer;
+    }
+    button:disabled { opacity: .5; cursor: wait; }
+    .liste { display: grid; gap: 10px; }
+    article {
+      background: #fff;
+      border: 1px solid #d5d2cb;
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .meta { color: #5c5c5c; font-size: 13px; margin-bottom: 4px; }
+    .titre { font-weight: 650; }
+    .detail { margin-top: 6px; color: #333; }
+    .vide { color: #5c5c5c; }
+    table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 8px; overflow: hidden; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e4e1da; vertical-align: middle; }
+    th { font-size: 13px; color: #5c5c5c; }
+    td input { font: inherit; width: 100%; padding: 8px; border: 1px solid #767b85; border-radius: 6px; }
+    .id { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word-break: break-all; }
+    .roles { font-size: 12px; color: #333; white-space: nowrap; }
+    .ajout { display: grid; grid-template-columns: 1.4fr .7fr 1fr auto; gap: 8px; margin-top: 12px; }
+    #annuaire-statut { min-height: 1.2em; margin-top: 8px; font-size: 14px; }
+    :focus-visible { outline: 3px solid #1a73e8; outline-offset: 2px; }
   </style>
 </head>
 <body>
-  <h1>bonjour</h1>
+  <header>
+    <h1>Notify Teams</h1>
+    <button type="button" id="sync">Rafraîchir</button>
+  </header>
+  <div id="statut" role="status">Chargement…</div>
+  <section>
+    <h2>Correspondances</h2>
+    <p class="vide">ID Planner, prénom et e-mail de notification. Les créateurs sans prénom apparaissent dès qu’ils sont vus sur une carte.</p>
+    <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr><th>ID Planner</th><th>Prénom</th><th>E-mail</th><th>Rôles</th><th></th></tr>
+        </thead>
+        <tbody id="personnes"></tbody>
+      </table>
+    </div>
+    <form id="ajout" class="ajout" autocomplete="off">
+      <input id="nouvel-id" placeholder="ID Planner" required>
+      <input id="nouveau-prenom" placeholder="Prénom">
+      <input id="nouvel-email" type="email" placeholder="email@e-novate.fr">
+      <button type="submit">Ajouter</button>
+    </form>
+    <div id="annuaire-statut" role="status"></div>
+  </section>
+  <section>
+    <h2>Events</h2>
+    <div id="events" class="liste"><p class="vide">Aucun événement pour le moment.</p></div>
+  </section>
+  <section>
+    <h2>Logs de test</h2>
+    <div id="notifs" class="liste"><p class="vide">Aucune notification de test pour le moment.</p></div>
+  </section>
+  <script>
+    const LIBELLES = {
+      carte_deplacee: 'Déplacement',
+      carte_attribuee: 'Attribution',
+      carte_desattribuee: 'Retrait d\'attribution',
+      carte_nouvelle: 'Nouvelle carte',
+      carte_retiree: 'Carte retirée',
+      carte_renommee: 'Renommage',
+      conversation_message: 'Conversation de tâche'
+    };
+    const RAISONS = {
+      carte_deplacee: 'Déplacement de colonne',
+      mention_conversation: 'Mention dans la conversation',
+      reponse_teams: 'Réponse Teams → conversation Planner'
+    };
+    const $ = (id) => document.getElementById(id);
+    const heure = (iso) => new Date(iso).toLocaleString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit', day: '2-digit', month: '2-digit' });
+
+    function texte(e) {
+      if (e.type === 'carte_deplacee') return `${e.titre} est passée de « ${e.ancienStatut} » à « ${e.nouveauStatut} »`;
+      if (e.type === 'carte_attribuee') return `${e.titre} attribuée à ${e.personne}`;
+      if (e.type === 'carte_desattribuee') return `${e.titre} n'est plus attribuée à ${e.personne}`;
+      if (e.type === 'carte_nouvelle') return `${e.titre} créée dans « ${e.nouveauStatut} »`;
+      if (e.type === 'carte_retiree') return `${e.titre} retirée de « ${e.ancienStatut} »`;
+      if (e.type === 'carte_renommee') return `« ${e.ancienTitre} » renommée en « ${e.titre} »`;
+      if (e.type === 'conversation_message') return `${e.auteur || 'Quelqu’un'} a écrit sur ${e.titre} : ${e.message}`;
+      return e.titre;
+    }
+
+    function statut(s) {
+      if (s.plannerManquantes?.length) {
+        return `Planner non configuré. Variables Railway manquantes : ${s.plannerManquantes.join(', ')}.`;
+      }
+      const p = s.planner || {};
+      if (p.erreur) return `Planner en erreur : ${p.erreur}`;
+      if (!p.at) return 'Planner configuré. Première lecture en cours…';
+      const conv = p.conversations === 'interdit'
+        ? ' Conversations de tâche inaccessibles : ajouter Group-Conversation.Read.All.'
+        : (p.conversations === 'ok' ? ' Conversations de tâche lisibles.' : '');
+      const sync = p.premier ? 'premier instantané enregistré, les prochains changements apparaîtront ici' : `${p.nouveaux || 0} nouvel(s) événement(s)`;
+      const prochaine = p.prochaineLecture ? ` Prochaine lecture automatique à ${heure(p.prochaineLecture)}.` : '';
+      return `Planner lu à ${heure(p.at)} · ${p.cartes} cartes · ${sync}. Lecture automatique toutes les heures de 9h à 18h.${prochaine} Stockage : ${s.stockage}.${conv} Mode test : aucun envoi Teams.`;
+    }
+
+    function carte(meta, titre, detail) {
+      const a = document.createElement('article');
+      const m = document.createElement('div');
+      m.className = 'meta';
+      m.textContent = meta;
+      const t = document.createElement('div');
+      t.className = 'titre';
+      t.textContent = titre;
+      a.append(m, t);
+      if (detail) {
+        const d = document.createElement('div');
+        d.className = 'detail';
+        d.textContent = detail;
+        a.append(d);
+      }
+      return a;
+    }
+
+    function afficherEvents(events) {
+      if (!events.length) {
+        $('events').innerHTML = '<p class="vide">Aucun événement pour le moment. Le premier passage sert d\'instantané : bougez ou attribuez une carte dans Planner, puis cliquez sur Rafraîchir.</p>';
+        return;
+      }
+      $('events').replaceChildren(...events.map((e) => carte(
+        `${heure(e.date)} · ${LIBELLES[e.type] || e.type}`,
+        texte(e),
+        e.createur ? `Créateur : ${e.createur}` : ''
+      )));
+    }
+
+    function afficherNotifs(notifs) {
+      if (!notifs.length) {
+        $('notifs').innerHTML = '<p class="vide">Aucune notification de test. Un déplacement de carte préparera un log pour chaque personne assignée.</p>';
+        return;
+      }
+      $('notifs').replaceChildren(...notifs.map((n) => {
+        const dest = n.destinataire
+          ? `Notifier ${n.destinataire}${n.destinataireEmail ? ' <' + n.destinataireEmail + '>' : ' (e-mail manquant)'}`
+          : (n.statut === 'aucun_destinataire' ? 'Aucun assigné' : 'À reporter dans Planner');
+        const createur = n.createur ? ` · Créateur : ${n.createur}` : '';
+        return carte(
+          `${heure(n.date)} · ${RAISONS[n.raison] || n.raison} · test, non envoyé`,
+          dest,
+          `${n.message || ''}${createur}`
+        );
+      }));
+    }
+
+    const ROLES = { assigne: 'Assigné', createur: 'Créateur' };
+    const direAnnuaire = (t) => { $('annuaire-statut').textContent = t; };
+
+    function lignePersonne(p) {
+      const tr = document.createElement('tr');
+      const id = document.createElement('td');
+      id.className = 'id';
+      id.textContent = p.plannerId;
+      const prenom = document.createElement('input');
+      prenom.value = p.prenom || '';
+      prenom.setAttribute('aria-label', `Prénom de ${p.plannerId}`);
+      const email = document.createElement('input');
+      email.type = 'email';
+      email.value = p.email || '';
+      email.setAttribute('aria-label', `E-mail de ${p.prenom || p.plannerId}`);
+      const roles = document.createElement('td');
+      roles.className = 'roles';
+      roles.textContent = (p.roles || []).map((r) => ROLES[r] || r).join(', ') || '—';
+      const save = document.createElement('button');
+      save.type = 'button';
+      save.textContent = 'Enregistrer';
+      save.onclick = async () => {
+        save.disabled = true;
+        try {
+          const res = await fetch('/api/personnes', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ plannerId: p.plannerId, prenom: prenom.value, email: email.value, roles: p.roles || [] })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.erreur || 'Enregistrement impossible');
+          direAnnuaire(`Correspondance enregistrée pour ${data.prenom || data.plannerId}.`);
+          await chargerPersonnes();
+        } catch (e) {
+          direAnnuaire(e.message);
+        }
+        save.disabled = false;
+      };
+      const tdPrenom = document.createElement('td');
+      const tdEmail = document.createElement('td');
+      const tdAction = document.createElement('td');
+      tdPrenom.append(prenom);
+      tdEmail.append(email);
+      tdAction.append(save);
+      tr.append(id, tdPrenom, tdEmail, roles, tdAction);
+      return tr;
+    }
+
+    async function chargerPersonnes() {
+      const res = await fetch('/api/personnes');
+      const personnes = await res.json();
+      personnes.sort((a, b) => Number(!a.prenom) - Number(!b.prenom) || String(a.prenom || a.plannerId).localeCompare(String(b.prenom || b.plannerId), 'fr'));
+      $('personnes').replaceChildren(...personnes.map(lignePersonne));
+    }
+
+    $('ajout').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await fetch('/api/personnes', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          plannerId: $('nouvel-id').value,
+          prenom: $('nouveau-prenom').value,
+          email: $('nouvel-email').value
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) return direAnnuaire(data.erreur || 'Ajout impossible');
+      $('ajout').reset();
+      direAnnuaire(`Correspondance ajoutée pour ${data.prenom || data.plannerId}.`);
+      await chargerPersonnes();
+    });
+
+    async function charger() {
+      try {
+        const res = await fetch('/api/events');
+        const data = await res.json();
+        $('statut').textContent = statut(data.status || {});
+        afficherEvents(data.events || []);
+        afficherNotifs(data.notifs || []);
+      } catch {
+        $('statut').textContent = 'Le service ne répond pas.';
+      }
+    }
+
+    $('sync').onclick = async () => {
+      $('sync').disabled = true;
+      try { await fetch('/api/planner/sync', { method: 'POST' }); } catch {}
+      await charger();
+      await chargerPersonnes();
+      $('sync').disabled = false;
+    };
+
+    charger();
+    chargerPersonnes();
+    setInterval(charger, 5000);
+  </script>
 </body>
 </html>

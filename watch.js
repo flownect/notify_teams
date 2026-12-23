@@ -1,0 +1,255 @@
+// Compare deux lectures Planner et produit les événements de déplacement / attribution.
+
+const crypto = require('node:crypto');
+const { notifsDeplacement, texteBrut, mentionsDans, notifsMentions, notifReponseTeams } = require('./notify');
+
+function memeListe(a = [], b = []) {
+  if (a.length !== b.length) return false;
+  return a.every((v, i) => v === b[i]);
+}
+
+function evenement(type, carte, extra) {
+  return {
+    id: crypto.randomUUID(),
+    type,
+    date: new Date().toISOString(),
+    carteId: carte.id,
+    titre: carte.titre,
+    ...extra
+  };
+}
+
+function diffCartes(avant, apres, noms = {}) {
+  const events = [];
+  const nom = (id) => noms[id] || id;
+
+  for (const carte of Object.values(apres)) {
+    const prec = avant[carte.id];
+    if (!prec) {
+      events.push(evenement('carte_nouvelle', carte, {
+        nouveauStatut: carte.bucketName,
+        personnes: carte.assigneeNames,
+        createur: carte.createurNom
+      }));
+      for (const id of carte.assigneeIds) {
+        events.push(evenement('carte_attribuee', carte, {
+          nouveauStatut: carte.bucketName,
+          personneId: id,
+          personne: nom(id)
+        }));
+      }
+      continue;
+    }
+    if (prec.bucketId !== carte.bucketId) {
+      events.push(evenement('carte_deplacee', carte, {
+        ancienStatut: prec.bucketName,
+        nouveauStatut: carte.bucketName,
+        personnes: carte.assigneeNames,
+        createur: carte.createurNom
+      }));
+    }
+    const avantIds = new Set(prec.assigneeIds || []);
+    const apresIds = new Set(carte.assigneeIds || []);
+    for (const id of carte.assigneeIds) {
+      if (!avantIds.has(id)) {
+        events.push(evenement('carte_attribuee', carte, {
+          nouveauStatut: carte.bucketName,
+          personneId: id,
+          personne: nom(id)
+        }));
+      }
+    }
+    for (const id of prec.assigneeIds || []) {
+      if (!apresIds.has(id)) {
+        events.push(evenement('carte_desattribuee', carte, {
+          nouveauStatut: carte.bucketName,
+          personneId: id,
+          personne: nom(id)
+        }));
+      }
+    }
+    if (prec.titre !== carte.titre && prec.bucketId === carte.bucketId && memeListe(prec.assigneeIds, carte.assigneeIds)) {
+      events.push(evenement('carte_renommee', carte, {
+        ancienTitre: prec.titre,
+        nouveauStatut: carte.bucketName
+      }));
+    }
+  }
+
+  for (const prec of Object.values(avant)) {
+    if (!apres[prec.id]) {
+      events.push(evenement('carte_retiree', prec, {
+        ancienStatut: prec.bucketName
+      }));
+    }
+  }
+
+  return events;
+}
+
+const FUSEAU = 'Europe/Paris';
+const HEURE_DEBUT = 9;
+const HEURE_FIN = 18;
+
+function partiesParis(date = new Date()) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-GB', {
+      timeZone: FUSEAU,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23'
+    }).formatToParts(date).map((p) => [p.type, p.value])
+  );
+  return {
+    heure: Number(parts.hour),
+    minute: Number(parts.minute),
+    seconde: Number(parts.second)
+  };
+}
+
+function dansFenetre(date = new Date()) {
+  const { heure } = partiesParis(date);
+  return heure >= HEURE_DEBUT && heure <= HEURE_FIN;
+}
+
+function prochainPassage(now = new Date()) {
+  for (let i = 1; i <= 24 * 60; i += 1) {
+    const candidat = new Date(now.getTime() + i * 60 * 1000);
+    const p = partiesParis(candidat);
+    if (p.minute === 0 && p.heure >= HEURE_DEBUT && p.heure <= HEURE_FIN) {
+      return new Date(candidat.getTime() - p.seconde * 1000);
+    }
+  }
+  return new Date(now.getTime() + 60 * 60 * 1000);
+}
+
+function createWatch({ planner, store, env, log = console, annuaire = null }) {
+  let dernier = {
+    ok: false, at: null, erreur: null, cartes: 0, premier: true,
+    conversations: 'inconnu',
+    prochaineLecture: null,
+    fenetre: '9h-18h'
+  };
+  let enCours = null;
+  let dernieresCartes = {};
+
+  async function suivreConversations(cartes, premier) {
+    if (!planner.lirePosts) return 'indisponible';
+    const avant = await store.lireFils();
+    const fils = {};
+    const noms = typeof planner.noms === 'function' ? await planner.noms() : {};
+    try {
+      for (const carte of Object.values(cartes)) {
+        if (!carte.conversationThreadId) continue;
+        const posts = await planner.lirePosts(carte.conversationThreadId);
+        const ids = posts.map((p) => p.id);
+        fils[carte.conversationThreadId] = ids;
+        if (premier || !avant) continue;
+        const connus = new Set(avant[carte.conversationThreadId] || []);
+        for (const post of posts) {
+          if (connus.has(post.id)) continue;
+          const texte = texteBrut(post.html);
+          const event = evenement('conversation_message', carte, {
+            auteur: post.auteur,
+            message: texte,
+            nouveauStatut: carte.bucketName
+          });
+          await store.ajouterEvenement(event);
+          const mentions = mentionsDans(texte, noms);
+          for (const n of notifsMentions({ carte, post: { ...post, texte }, mentions })) {
+            await store.ajouterNotif(n);
+            log.log(`Notif test mention → ${n.destinataire} : ${carte.titre}`);
+          }
+        }
+      }
+      await store.ecrireFils(fils);
+      return 'ok';
+    } catch (e) {
+      if (e.status === 403) {
+        log.log('Conversations de tâche inaccessibles : Group-Conversation.Read.All manquant');
+        return 'interdit';
+      }
+      log.error('Conversations Planner :', e.message);
+      return 'erreur';
+    }
+  }
+
+  async function sync() {
+    if (enCours) return enCours;
+    enCours = (async () => {
+      try {
+        const cartes = await planner.lirePlan();
+        dernieresCartes = cartes;
+        if (annuaire) await annuaire.decouvrir(cartes);
+        const noms = typeof planner.noms === 'function' ? await planner.noms() : {};
+        const emails = annuaire ? await annuaire.emails() : {};
+        const avant = await store.lireSnapshot();
+        const premier = !avant;
+        const events = premier ? [] : diffCartes(avant, cartes, noms);
+        for (const e of events) {
+          await store.ajouterEvenement(e);
+          log.log(`Planner ${e.type} : ${e.titre}`);
+          if (e.type === 'carte_deplacee') {
+            const carte = cartes[e.carteId];
+            for (const n of notifsDeplacement(e, carte, noms, emails)) {
+              await store.ajouterNotif(n);
+              log.log(`Notif test → ${n.destinataire || 'aucun'} : ${n.message}`);
+            }
+          }
+        }
+        const conversations = await suivreConversations(cartes, premier || !(await store.lireFils()));
+        await store.ecrireSnapshot(cartes);
+        dernier = {
+          ok: true,
+          at: new Date().toISOString(),
+          erreur: null,
+          cartes: Object.keys(cartes).length,
+          premier,
+          nouveaux: events.length,
+          conversations
+        };
+        if (premier) log.log(`Planner : premier instantané, ${dernier.cartes} cartes, aucun événement.`);
+        return dernier;
+      } catch (e) {
+        dernier = { ...dernier, ok: false, at: new Date().toISOString(), erreur: e.message };
+        log.error('Planner sync :', e.message);
+        return dernier;
+      } finally {
+        enCours = null;
+      }
+    })();
+    return enCours;
+  }
+
+  async function journaliserReponseTeams({ carteId, auteur, texte }) {
+    const carte = dernieresCartes[carteId] || (await store.lireSnapshot() || {})[carteId] || { id: carteId, titre: carteId };
+    const n = notifReponseTeams({ carteId, titre: carte.titre, auteur, texte });
+    await store.ajouterNotif(n);
+    log.log(`Notif test réponse Teams → conversation Planner : ${carte.titre}`);
+    return n;
+  }
+
+  function start() {
+    let timer = null;
+    const programmer = () => {
+      const prochain = prochainPassage();
+      dernier = { ...dernier, prochaineLecture: prochain.toISOString() };
+      const delai = Math.max(1000, prochain.getTime() - Date.now());
+      timer = setTimeout(async () => {
+        if (dansFenetre()) await sync();
+        programmer();
+      }, delai);
+      if (timer.unref) timer.unref();
+    };
+    if (dansFenetre()) sync();
+    else log.log('Planner : hors fenêtre 9h-18h, prochaine lecture à 9h.');
+    programmer();
+    log.log('Planner : lecture toutes les heures de 9h à 18h (Europe/Paris)');
+    return () => clearTimeout(timer);
+  }
+
+  return { sync, start, etat: () => dernier, journaliserReponseTeams };
+}
+
+module.exports = { diffCartes, createWatch, dansFenetre, prochainPassage };

@@ -3,6 +3,8 @@ const path = require('node:path');
 const express = require('express');
 const { jwtVerify, createRemoteJWKSet } = require('jose');
 const { carteNotification, carteConfirmee } = require('./cards');
+const { manquantes: plannerManquantes } = require('./planner');
+const { createAnnuaire } = require('./personnes');
 
 const OBLIGATOIRES = ['BOT_ID', 'BOT_SECRET', 'TENANT_ID', 'CLE_OUTIL'];
 const EMETTEUR = 'https://api.botframework.com';
@@ -20,10 +22,20 @@ function urlHttps(u) {
   try { return new URL(u).protocol === 'https:'; } catch { return false; }
 }
 
-function createApp({ env, store, fetch: http = fetch, jwks = createRemoteJWKSet(new URL(CLES_MICROSOFT)) }) {
+function createApp({ env, store, fetch: http = fetch, jwks = createRemoteJWKSet(new URL(CLES_MICROSOFT)), watch = null, annuaire = null }) {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '256kb' }));
+
+  const repertoire = annuaire || createAnnuaire({ store, env });
+  let repertoirePret = Boolean(annuaire);
+  async function repertoireOk() {
+    if (!repertoirePret) {
+      await repertoire.init();
+      repertoirePret = true;
+    }
+    return repertoire;
+  }
 
   // Mode test (sans OUTIL_URL) : derniers commentaires, gardés en mémoire seulement
   const commentairesTest = [];
@@ -93,6 +105,9 @@ function createApp({ env, store, fetch: http = fetch, jwks = createRemoteJWKSet(
       if (!commentairesTest.some((c) => c.reponseId === reponseId)) {
         commentairesTest.push({ reponseId, carteId, auteur, texte, date: new Date().toISOString() });
         if (commentairesTest.length > 50) commentairesTest.shift();
+      }
+      if (watch?.journaliserReponseTeams) {
+        await watch.journaliserReponseTeams({ carteId, auteur, texte });
       }
       return { modeTest: true };
     }
@@ -206,17 +221,52 @@ function createApp({ env, store, fetch: http = fetch, jwks = createRemoteJWKSet(
     app.get('/api/test/commentaires', exigerCle, (req, res) => res.json(commentairesTest));
   }
 
-  // Page de contrôle : indique les variables manquantes, jamais leur valeur.
-  app.get('/', (req, res) => {
+  function etatService() {
     const manquantes = OBLIGATOIRES.filter((k) => !env[k]);
-    res.json({
+    const planner = plannerManquantes(env);
+    return {
       service: 'E-Novate Studio Notify',
       pret: manquantes.length === 0,
       variablesManquantes: manquantes,
+      plannerManquantes: planner,
+      plannerPret: planner.length === 0,
       stockage: store.type,
-      modeTest: !env.OUTIL_URL
+      modeTest: !env.OUTIL_URL,
+      planner: watch ? watch.etat() : null
+    };
+  }
+
+  app.get('/health', (req, res) => res.json({ status: 'ok', ...etatService() }));
+  app.get('/api/status', (req, res) => res.json(etatService()));
+  app.get('/api/personnes', async (req, res) => {
+    res.json(await (await repertoireOk()).liste());
+  });
+  app.put('/api/personnes', async (req, res) => {
+    try {
+      const personne = await (await repertoireOk()).enregistrer(req.body || {});
+      res.json(personne);
+    } catch (e) {
+      res.status(e.status || 500).json({ erreur: e.message });
+    }
+  });
+  app.delete('/api/personnes/:id', async (req, res) => {
+    await (await repertoireOk()).supprimer(req.params.id);
+    res.sendStatus(204);
+  });
+
+  app.get('/api/events', async (req, res) => {
+    res.json({
+      status: etatService(),
+      events: await store.listerEvenements(),
+      notifs: await store.listerNotifs()
     });
   });
+  app.post('/api/planner/sync', async (req, res) => {
+    if (!watch) return res.status(503).json({ erreur: 'Planner non démarré' });
+    res.json(await watch.sync());
+  });
+
+  app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
 
   return app;
 }
