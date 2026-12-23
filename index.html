@@ -201,7 +201,10 @@
       if (!p.at) return 'Planner configuré. Première lecture en cours…';
       const conv = p.conversations === 'interdit'
         ? ' Conversations de tâche inaccessibles : ajouter Group-Conversation.Read.All.'
-        : (p.conversations === 'ok' ? ' Conversations de tâche lisibles.' : '');
+        : (p.conversations === 'ok' ? ' Conversations de tâche lisibles.'
+          : (p.conversations === 'partiel' || p.conversations === 'erreur'
+            ? ` Conversations de tâche en erreur${p.conversationErreur ? ' : ' + p.conversationErreur : ''}.`
+            : ''));
       const sync = p.premier ? 'premier instantané enregistré, les prochains changements apparaîtront ici' : `${p.nouveaux || 0} nouvel(s) événement(s)`;
       const prochaine = p.prochaineLecture ? ` Prochaine lecture automatique à ${heure(p.prochaineLecture)}.` : '';
       return `Planner lu à ${heure(p.at)} · ${p.cartes} cartes · ${sync}. Lecture automatique toutes les heures de 9h à 18h.${prochaine} Stockage : ${s.stockage}.${conv} Mode test : aucun envoi Teams.`;

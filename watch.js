@@ -132,6 +132,7 @@ function createWatch({ planner, store, env, log = console, annuaire = null }) {
   let dernier = {
     ok: false, at: null, erreur: null, cartes: 0, premier: true,
     conversations: 'inconnu',
+    conversationErreur: null,
     prochaineLecture: null,
     fenetre: '9h-18h'
   };
@@ -174,32 +175,38 @@ function createWatch({ planner, store, env, log = console, annuaire = null }) {
       return 'indisponible';
     }
     const avant = await store.lireFils();
-    const fils = {};
+    const fils = { ...(avant || {}) };
     const ignorerHistorique = premier && !avant;
-    try {
-      for (const carte of Object.values(cartes)) {
-        if (!carte.conversationThreadId) continue;
+    let lues = 0;
+    let derniereErreur = null;
+    for (const carte of Object.values(cartes)) {
+      if (!carte.conversationThreadId) continue;
+      try {
         const posts = await planner.lirePosts(carte.conversationThreadId);
         const ids = posts.map((p) => p.id);
         fils[carte.conversationThreadId] = ids;
+        lues += 1;
         if (ignorerHistorique) continue;
         const connus = new Set(avant?.[carte.conversationThreadId] || []);
         for (const post of posts) {
           if (connus.has(post.id)) continue;
           await journaliserConversation(carte, post);
         }
+      } catch (e) {
+        if (e.status === 403) {
+          await journaliserNouveauxFils();
+          dernier.conversationErreur = e.message;
+          log.log('Conversations de tâche inaccessibles : Group-Conversation.Read.All manquant');
+          return 'interdit';
+        }
+        derniereErreur = e.message;
+        log.error('Conversations Planner :', e.message);
       }
-      await store.ecrireFils(fils);
-      return 'ok';
-    } catch (e) {
-      if (e.status === 403) {
-        await journaliserNouveauxFils();
-        log.log('Conversations de tâche inaccessibles : Group-Conversation.Read.All manquant');
-        return 'interdit';
-      }
-      log.error('Conversations Planner :', e.message);
-      return 'erreur';
     }
+    if (lues) await store.ecrireFils(fils);
+    dernier.conversationErreur = derniereErreur;
+    if (lues) return derniereErreur ? 'partiel' : 'ok';
+    return derniereErreur ? 'erreur' : 'ok';
   }
 
   async function sync() {
@@ -239,7 +246,8 @@ function createWatch({ planner, store, env, log = console, annuaire = null }) {
           cartes: Object.keys(cartes).length,
           premier,
           nouveaux: events.length,
-          conversations
+          conversations,
+          conversationErreur: dernier.conversationErreur || null
         };
         if (premier) log.log(`Planner : premier instantané, ${dernier.cartes} cartes, aucun événement.`);
         return dernier;

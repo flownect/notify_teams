@@ -72,6 +72,7 @@ function createPlanner({ env, fetch: http = fetch, annuaire = null }) {
     if (!res.ok) {
       const err = new Error(data.error?.message || `Graph ${res.status}`);
       err.status = res.status;
+      err.retryAfter = Number(res.headers?.get?.('retry-after')) || 0;
       throw err;
     }
     return data;
@@ -95,7 +96,7 @@ function createPlanner({ env, fetch: http = fetch, annuaire = null }) {
       graphGetAll(`/planner/plans/${encodeURIComponent(planId)}/buckets`),
       graphGetAll(`/planner/plans/${encodeURIComponent(planId)}/tasks`)
     ]);
-    groupeId = plan.container?.containerId || plan.owner || null;
+    groupeId = plan.owner || plan.container?.containerId || null;
     const noms = await nomsCourants();
     const colonnes = new Map(buckets.map((b) => [b.id, b.name || 'Sans nom']));
     const cartes = {};
@@ -124,9 +125,15 @@ function createPlanner({ env, fetch: http = fetch, annuaire = null }) {
     try {
       posts = await graphGetAll(chemin);
     } catch (e) {
-      if (e.status !== 403) throw e;
-      jeton = null;
-      posts = await graphGetAll(chemin);
+      if (e.status === 429) {
+        await new Promise((resolve) => setTimeout(resolve, Math.min(Math.max(e.retryAfter, 1), 10) * 1000));
+        posts = await graphGetAll(chemin);
+      } else if (e.status === 403) {
+        jeton = null;
+        posts = await graphGetAll(chemin);
+      } else {
+        throw e;
+      }
     }
     return posts.map((p) => ({
       id: p.id,

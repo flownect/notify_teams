@@ -200,6 +200,39 @@ test('quand les commentaires deviennent lisibles, les messages existants sont jo
   assert.equal(notifs[0].commentaire.message, 'On valide la campagne');
 });
 
+test('un fil de conversation en erreur n\'empêche pas de lire les autres', async () => {
+  const store = memoryStore();
+  await store.init();
+  const lecture = {
+    t1: carte({ id: 't1', titre: 'Carte A', conversationThreadId: 'fil-ko' }),
+    t2: carte({ id: 't2', titre: 'Carte B', conversationThreadId: 'fil-ok' })
+  };
+  let postsOk = [];
+  const watch = createWatch({
+    planner: {
+      lirePlan: async () => lecture,
+      lirePosts: async (threadId) => {
+        if (threadId === 'fil-ko') {
+          const err = new Error('Not found');
+          err.status = 404;
+          throw err;
+        }
+        return postsOk;
+      },
+      noms: () => ({})
+    },
+    store,
+    env: {},
+    log: { log() {}, error() {} }
+  });
+  await watch.sync();
+  postsOk = [{ id: 'p2', auteur: 'Nelly', html: 'Commentaire visible' }];
+  const etat = await watch.sync();
+  assert.equal(etat.conversations, 'partiel');
+  const events = await store.listerEvenements();
+  assert.equal(events[0].message, 'Commentaire visible');
+});
+
 test('la lecture Planner suit la fenêtre 9h-18h', () => {
   assert.equal(dansFenetre(new Date('2026-12-23T07:30:00.000Z')), false);
   assert.equal(dansFenetre(new Date('2026-12-23T08:00:00.000Z')), true);
