@@ -5,6 +5,7 @@ const { jwtVerify, createRemoteJWKSet } = require('jose');
 const { carteNotification, carteConfirmee } = require('./cards');
 const { manquantes: plannerManquantes } = require('./planner');
 const { createAnnuaire } = require('./personnes');
+const { createAuth } = require('./auth');
 
 const OBLIGATOIRES = ['BOT_ID', 'BOT_SECRET', 'TENANT_ID', 'CLE_OUTIL'];
 const EMETTEUR = 'https://api.botframework.com';
@@ -24,8 +25,11 @@ function urlHttps(u) {
 
 function createApp({ env, store, fetch: http = fetch, jwks = createRemoteJWKSet(new URL(CLES_MICROSOFT)), watch = null, annuaire = null }) {
   const app = express();
+  const auth = createAuth(env);
   app.disable('x-powered-by');
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '256kb' }));
+  app.use(express.urlencoded({ extended: false }));
 
   const repertoire = annuaire || createAnnuaire({ store, env });
   let repertoirePret = Boolean(annuaire);
@@ -217,7 +221,7 @@ function createApp({ env, store, fetch: http = fetch, jwks = createRemoteJWKSet(
 
   // ---------- Dashboard de test, disponible tant que l'outil n'est pas relié ----------
   if (!env.OUTIL_URL) {
-    app.get('/test', (req, res) => res.sendFile(path.join(__dirname, 'test-dashboard.html')));
+    app.get('/test', auth.exigerPage, (req, res) => res.sendFile(path.join(__dirname, 'test-dashboard.html')));
     app.get('/api/test/commentaires', exigerCle, (req, res) => res.json(commentairesTest));
   }
 
@@ -237,11 +241,26 @@ function createApp({ env, store, fetch: http = fetch, jwks = createRemoteJWKSet(
   }
 
   app.get('/health', (req, res) => res.json({ status: 'ok', ...etatService() }));
-  app.get('/api/status', (req, res) => res.json(etatService()));
-  app.get('/api/personnes', async (req, res) => {
+  app.get('/login', (req, res) => {
+    if (auth.sessionValide(req)) return res.redirect('/');
+    res.sendFile(path.join(__dirname, 'login.html'));
+  });
+  app.post('/login', (req, res) => {
+    if (!auth.pret) return res.redirect('/login?config=1');
+    if (!auth.connecter(req.body?.username, req.body?.password)) return res.redirect('/login?error=1');
+    auth.ouvrir(req, res);
+    res.redirect('/');
+  });
+  app.get('/logout', (req, res) => {
+    auth.fermer(req, res);
+    res.redirect('/login');
+  });
+
+  app.get('/api/status', auth.exigerApi, (req, res) => res.json(etatService()));
+  app.get('/api/personnes', auth.exigerApi, async (req, res) => {
     res.json(await (await repertoireOk()).liste());
   });
-  app.put('/api/personnes', async (req, res) => {
+  app.put('/api/personnes', auth.exigerApi, async (req, res) => {
     try {
       const personne = await (await repertoireOk()).enregistrer(req.body || {});
       res.json(personne);
@@ -249,24 +268,24 @@ function createApp({ env, store, fetch: http = fetch, jwks = createRemoteJWKSet(
       res.status(e.status || 500).json({ erreur: e.message });
     }
   });
-  app.delete('/api/personnes/:id', async (req, res) => {
+  app.delete('/api/personnes/:id', auth.exigerApi, async (req, res) => {
     await (await repertoireOk()).supprimer(req.params.id);
     res.sendStatus(204);
   });
 
-  app.get('/api/events', async (req, res) => {
+  app.get('/api/events', auth.exigerApi, async (req, res) => {
     res.json({
       status: etatService(),
       events: await store.listerEvenements(),
       notifs: await store.listerNotifs()
     });
   });
-  app.post('/api/planner/sync', async (req, res) => {
+  app.post('/api/planner/sync', auth.exigerApi, async (req, res) => {
     if (!watch) return res.status(503).json({ erreur: 'Planner non démarré' });
     res.json(await watch.sync());
   });
 
-  app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
+  app.get('/', auth.exigerPage, (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
 
   return app;
 }

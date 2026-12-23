@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Connexion · Notify Teams</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      font-family: system-ui, sans-serif;
+      background: #f5f4f0;
+      color: #1a1a1a;
+    }
+    form {
+      width: min(100%, 380px);
+      background: #fff;
+      border: 1px solid #d5d2cb;
+      border-radius: 10px;
+      padding: 24px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.4rem; }
+    p { margin: 0 0 18px; color: #5c5c5c; }
+    label { display: block; font-size: 14px; margin: 12px 0 6px; }
+    input {
+      font: inherit;
+      width: 100%;
+      padding: 10px;
+      border: 1px solid #767b85;
+      border-radius: 6px;
+    }
+    button {
+      font: inherit;
+      width: 100%;
+      margin-top: 18px;
+      padding: 10px 12px;
+      border: 1px solid #1f3a5f;
+      border-radius: 6px;
+      background: #1f3a5f;
+      color: #fff;
+      cursor: pointer;
+    }
+    .erreur { color: #9b1c1c; margin: 12px 0 0; }
+    :focus-visible { outline: 3px solid #1a73e8; outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <form method="post" action="/login">
+    <h1>Notify Teams</h1>
+    <p>Connexion au dashboard</p>
+    <label for="username">Identifiant</label>
+    <input id="username" name="username" autocomplete="username" required autofocus>
+    <label for="password">Mot de passe</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <p class="erreur" id="erreur" hidden></p>
+    <button type="submit">Se connecter</button>
+  </form>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const erreur = document.getElementById('erreur');
+    if (params.get('error') === '1') {
+      erreur.hidden = false;
+      erreur.textContent = 'Identifiant ou mot de passe incorrect.';
+    }
+    if (params.get('config') === '1') {
+      erreur.hidden = false;
+      erreur.textContent = 'Login non configuré. Ajoutez DASHBOARD_USER et DASHBOARD_PASS.';
+    }
+  </script>
+</body>
+</html>

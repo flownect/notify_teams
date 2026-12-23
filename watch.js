@@ -1,7 +1,7 @@
 // Compare deux lectures Planner et produit les événements de déplacement / attribution.
 
 const crypto = require('node:crypto');
-const { notifsDeplacement, texteBrut, mentionsDans, notifsMentions, notifReponseTeams } = require('./notify');
+const { notifsCarte, texteBrut, mentionsDans, notifsMentions, notifReponseTeams } = require('./notify');
 
 function memeListe(a = [], b = []) {
   if (a.length !== b.length) return false;
@@ -29,6 +29,7 @@ function diffCartes(avant, apres, noms = {}) {
       events.push(evenement('carte_nouvelle', carte, {
         nouveauStatut: carte.bucketName,
         personnes: carte.assigneeNames,
+        personnesIds: carte.assigneeIds,
         createur: carte.createurNom
       }));
       for (const id of carte.assigneeIds) {
@@ -45,6 +46,7 @@ function diffCartes(avant, apres, noms = {}) {
         ancienStatut: prec.bucketName,
         nouveauStatut: carte.bucketName,
         personnes: carte.assigneeNames,
+        personnesIds: carte.assigneeIds,
         createur: carte.createurNom
       }));
     }
@@ -79,7 +81,9 @@ function diffCartes(avant, apres, noms = {}) {
   for (const prec of Object.values(avant)) {
     if (!apres[prec.id]) {
       events.push(evenement('carte_retiree', prec, {
-        ancienStatut: prec.bucketName
+        ancienStatut: prec.bucketName,
+        personnes: prec.assigneeNames,
+        personnesIds: prec.assigneeIds
       }));
     }
   }
@@ -187,15 +191,20 @@ function createWatch({ planner, store, env, log = console, annuaire = null }) {
         const avant = await store.lireSnapshot();
         const premier = !avant;
         const events = premier ? [] : diffCartes(avant, cartes, noms);
+        const lot = new Date().toISOString();
+        const parCarte = new Map();
         for (const e of events) {
+          e.lot = lot;
           await store.ajouterEvenement(e);
           log.log(`Planner ${e.type} : ${e.titre}`);
-          if (e.type === 'carte_deplacee') {
-            const carte = cartes[e.carteId];
-            for (const n of notifsDeplacement(e, carte, noms, emails)) {
-              await store.ajouterNotif(n);
-              log.log(`Notif test → ${n.destinataire || 'aucun'} : ${n.message}`);
-            }
+          if (!parCarte.has(e.carteId)) parCarte.set(e.carteId, []);
+          parCarte.get(e.carteId).push(e);
+        }
+        for (const [carteId, evs] of parCarte) {
+          const carte = cartes[carteId] || avant?.[carteId] || { id: carteId, titre: evs[0].titre, assigneeIds: [] };
+          for (const n of notifsCarte(evs, carte, noms, emails)) {
+            await store.ajouterNotif(n);
+            log.log(`Notif test → ${n.destinataire || 'aucun'} : ${n.message}`);
           }
         }
         const conversations = await suivreConversations(cartes, premier || !(await store.lireFils()));

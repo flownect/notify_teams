@@ -4,7 +4,7 @@ const { diffCartes, createWatch, dansFenetre, prochainPassage } = require('../wa
 const { memoryStore } = require('../store');
 const { createApp } = require('../app');
 const { nomsAssignes } = require('../planner');
-const { notifsDeplacement, mentionsDans, texteBrut } = require('../notify');
+const { notifsDeplacement, notifsCarte, mentionsDans, texteBrut } = require('../notify');
 
 const carte = (plus) => ({
   id: 't1', titre: 'Campagne X', bucketId: 'b1', bucketName: 'En cours',
@@ -27,12 +27,30 @@ test('un déplacement prépare une notif test par assigné', () => {
     createurId: 'u3',
     createurNom: 'Charles'
   });
-  const event = { ancienStatut: 'En cours', nouveauStatut: 'À valider' };
+  const event = { type: 'carte_deplacee', ancienStatut: 'En cours', nouveauStatut: 'À valider', titre: 'Campagne X' };
   const logs = notifsDeplacement(event, carteAssignee, { u1: 'Sami', u2: 'Nelly' });
   assert.equal(logs.length, 2);
   assert.deepEqual(logs.map((l) => l.destinataire).sort(), ['Nelly', 'Sami']);
   assert.equal(logs[0].createur, 'Charles');
   assert.equal(logs[0].envoi, 'non_envoye');
+});
+
+test('plusieurs changements d\'une carte tiennent dans un seul message', () => {
+  const carteAssignee = carte({
+    assigneeIds: ['u1', 'u2'],
+    assigneeNames: ['Sami', 'Nelly'],
+    createurNom: 'Charles'
+  });
+  const events = [
+    { type: 'carte_deplacee', titre: 'Campagne X', ancienStatut: 'En cours', nouveauStatut: 'À valider' },
+    { type: 'carte_attribuee', titre: 'Campagne X', personne: 'Nelly', personneId: 'u2' }
+  ];
+  const logs = notifsCarte(events, carteAssignee, { u1: 'Sami', u2: 'Nelly' });
+  assert.equal(logs.length, 2);
+  assert.equal(logs[0].raison, 'carte_modifiee');
+  assert.match(logs[0].message, /Déplacée de « En cours » à « À valider »/);
+  assert.match(logs[0].message, /Attribuée à Nelly/);
+  assert.equal(logs[0].message, logs[1].message);
 });
 
 test('détecte une mention dans une conversation', () => {
@@ -94,6 +112,28 @@ test('le premier instantané n\'émet aucun événement', async () => {
   assert.equal(notifs[0].destinataire, 'Sami');
 });
 
+test('un déplacement et une attribution produisent une notif compilée', async () => {
+  const store = memoryStore();
+  await store.init();
+  let lecture = { t1: carte({ assigneeIds: ['u1'], assigneeNames: ['Sami'] }) };
+  const watch = createWatch({
+    planner: { lirePlan: async () => lecture, noms: () => ({ u1: 'Sami', u2: 'Nelly' }) },
+    store,
+    env: {},
+    log: { log() {}, error() {} }
+  });
+  await watch.sync();
+  lecture = { t1: carte({ bucketId: 'b2', bucketName: 'Terminé', assigneeIds: ['u1', 'u2'], assigneeNames: ['Sami', 'Nelly'] }) };
+  await watch.sync();
+  const events = await store.listerEvenements();
+  assert.equal(events.length, 2);
+  const notifs = await store.listerNotifs();
+  assert.equal(notifs.length, 2);
+  assert.equal(notifs[0].raison, 'carte_modifiee');
+  assert.match(notifs[0].message, /Déplacée/);
+  assert.match(notifs[0].message, /Attribuée à Nelly/);
+});
+
 test('la lecture Planner suit la fenêtre 9h-18h', () => {
   assert.equal(dansFenetre(new Date('2026-12-23T07:30:00.000Z')), false);
   assert.equal(dansFenetre(new Date('2026-12-23T08:00:00.000Z')), true);
@@ -107,37 +147,71 @@ test('la lecture Planner suit la fenêtre 9h-18h', () => {
   assert.equal(soir.toISOString(), '2026-12-24T08:00:00.000Z');
 });
 
-test('la page d\'accueil expose la section Events', async (t) => {
+test('un mauvais mot de passe refuse la connexion', async (t) => {
   const store = memoryStore();
   await store.init();
-  const app = createApp({ env: { CLE_OUTIL: 'cle' }, store });
+  const app = createApp({ env: { DASHBOARD_USER: 'studio', DASHBOARD_PASS: 'test-local' }, store });
   const srv = app.listen(0);
   await new Promise((r) => srv.once('listening', r));
   t.after(() => srv.close());
   const url = `http://127.0.0.1:${srv.address().port}`;
-  const html = await (await fetch(url + '/')).text();
+  const login = await fetch(url + '/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'username=studio&password=faux',
+    redirect: 'manual'
+  });
+  assert.equal(login.status, 302);
+  assert.equal(login.headers.get('location'), '/login?error=1');
+  assert.equal((await fetch(url + '/api/personnes')).status, 401);
+});
+
+test('la page d\'accueil expose la section Events', async (t) => {
+  const store = memoryStore();
+  await store.init();
+  const app = createApp({ env: { CLE_OUTIL: 'cle', DASHBOARD_USER: 'studio', DASHBOARD_PASS: 'test-local' }, store });
+  const srv = app.listen(0);
+  await new Promise((r) => srv.once('listening', r));
+  t.after(() => srv.close());
+  const url = `http://127.0.0.1:${srv.address().port}`;
+  const sansSession = await fetch(url + '/', { redirect: 'manual' });
+  assert.equal(sansSession.status, 302);
+  assert.equal(sansSession.headers.get('location'), '/login');
+  const login = await fetch(url + '/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'username=studio&password=test-local',
+    redirect: 'manual'
+  });
+  assert.equal(login.status, 302);
+  const cookie = login.headers.get('set-cookie');
+  assert.match(cookie, /session=/);
+  const html = await (await fetch(url + '/', { headers: { cookie } })).text();
   assert.match(html, /Events/);
   assert.match(html, /Logs de test/);
   assert.match(html, /Correspondances/);
   assert.match(html, /Rafraîchir/);
-  const personnes = await (await fetch(url + '/api/personnes')).json();
+  assert.match(html, /role="tablist"/);
+  const personnes = await (await fetch(url + '/api/personnes', { headers: { cookie } })).json();
   const sacha = personnes.find((p) => p.plannerId === '0c474f6d-85f1-4515-866b-0fc436b4794b');
   assert.equal(sacha.prenom, 'Sacha');
   assert.equal(sacha.email, '');
   const maj = await fetch(url + '/api/personnes', {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', cookie },
     body: JSON.stringify({ plannerId: sacha.plannerId, prenom: 'Sacha', email: 'sacha@e-novate.fr' })
   });
   assert.equal((await maj.json()).email, 'sacha@e-novate.fr');
   await fetch(url + '/api/personnes', {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', cookie },
     body: JSON.stringify({ plannerId: sacha.plannerId, prenom: 'Sacha', email: '' })
   });
   const health = await (await fetch(url + '/health')).json();
   assert.equal(health.status, 'ok');
   assert.ok(health.plannerManquantes.includes('MS_TENANT_ID'));
-  const liste = await (await fetch(url + '/api/events')).json();
+  const liste = await (await fetch(url + '/api/events', { headers: { cookie } })).json();
   assert.deepEqual(liste.events, []);
+  const refuse = await fetch(url + '/api/events');
+  assert.equal(refuse.status, 401);
 });

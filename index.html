@@ -7,52 +7,87 @@
   <style>
     * { box-sizing: border-box; }
     body {
-      margin: 0;
-      padding: 24px;
+      margin: 0 auto;
+      max-width: 980px;
+      padding: 20px;
       font-family: system-ui, sans-serif;
+      font-size: 14px;
       background: #f5f4f0;
       color: #1a1a1a;
     }
-    header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px 20px; margin-bottom: 20px; }
-    h1 { margin: 0; font-size: 1.8rem; font-weight: 650; }
-    h2 { margin: 28px 0 12px; font-size: 1.1rem; }
+    header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 14px; }
+    header a { color: #1f3a5f; }
+    h1 { margin: 0; font-size: 1.35rem; font-weight: 650; }
+    h2 { margin: 0 0 8px; font-size: 1rem; }
     #statut {
-      min-height: 44px;
-      padding: 11px 12px;
+      padding: 8px 10px;
       border: 1px solid #c3c7ce;
-      border-radius: 8px;
+      border-radius: 6px;
       background: #fff;
-      margin-bottom: 20px;
+      margin-bottom: 14px;
+      font-size: 13px;
+      line-height: 1.4;
     }
     button {
       font: inherit;
-      padding: 8px 12px;
+      padding: 6px 10px;
       border: 1px solid #1f3a5f;
-      border-radius: 6px;
+      border-radius: 5px;
       background: #1f3a5f;
       color: #fff;
       cursor: pointer;
     }
     button:disabled { opacity: .5; cursor: wait; }
-    .liste { display: grid; gap: 10px; }
+    .onglets {
+      display: flex;
+      gap: 0;
+      border-bottom: 1px solid #c3c7ce;
+      margin-bottom: 14px;
+    }
+    .onglets button {
+      background: transparent;
+      color: #333;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      padding: 8px 12px;
+    }
+    .onglets button[aria-selected="true"] {
+      color: #1f3a5f;
+      border-bottom-color: #1f3a5f;
+      font-weight: 650;
+    }
+    .panneau[hidden] { display: none; }
+    .liste { display: grid; gap: 8px; }
     article {
       background: #fff;
       border: 1px solid #d5d2cb;
-      border-radius: 8px;
-      padding: 12px 14px;
+      border-radius: 6px;
+      padding: 8px 10px;
     }
-    .meta { color: #5c5c5c; font-size: 13px; margin-bottom: 4px; }
+    .meta { color: #5c5c5c; font-size: 12px; margin-bottom: 2px; }
     .titre { font-weight: 650; }
-    .detail { margin-top: 6px; color: #333; }
-    .vide { color: #5c5c5c; }
-    table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 8px; overflow: hidden; }
-    th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e4e1da; vertical-align: middle; }
-    th { font-size: 13px; color: #5c5c5c; }
-    td input { font: inherit; width: 100%; padding: 8px; border: 1px solid #767b85; border-radius: 6px; }
-    .id { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word-break: break-all; }
+    .detail { margin-top: 4px; color: #333; }
+    .vide { color: #5c5c5c; margin: 0 0 10px; }
+    .cadre { overflow-x: auto; background: #fff; border: 1px solid #d5d2cb; border-radius: 6px; }
+    table { width: max-content; min-width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid #eceae4; vertical-align: middle; }
+    th { font-size: 12px; color: #5c5c5c; font-weight: 600; background: #faf9f6; }
+    td input, .ajout input {
+      font: inherit;
+      width: 180px;
+      height: 30px;
+      padding: 4px 8px;
+      border: 1px solid #b7bcc4;
+      border-radius: 4px;
+    }
+    td input[type="email"], .ajout input[type="email"] { width: 220px; }
+    td button { padding: 4px 8px; font-size: 13px; }
+    .id { font-family: ui-monospace, Consolas, monospace; font-size: 12px; white-space: nowrap; min-width: 280px; }
     .roles { font-size: 12px; color: #333; white-space: nowrap; }
-    .ajout { display: grid; grid-template-columns: 1.4fr .7fr 1fr auto; gap: 8px; margin-top: 12px; }
-    #annuaire-statut { min-height: 1.2em; margin-top: 8px; font-size: 14px; }
+    .ajout { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .ajout input { max-width: 240px; }
+    #annuaire-statut { min-height: 1.2em; margin-top: 8px; font-size: 13px; }
     :focus-visible { outline: 3px solid #1a73e8; outline-offset: 2px; }
   </style>
 </head>
@@ -60,12 +95,19 @@
   <header>
     <h1>Notify Teams</h1>
     <button type="button" id="sync">Rafraîchir</button>
+    <a href="/logout">Déconnexion</a>
   </header>
   <div id="statut" role="status">Chargement…</div>
-  <section>
+  <div class="onglets" role="tablist" aria-label="Parties du dashboard">
+    <button type="button" role="tab" id="tab-correspondances" aria-controls="correspondances" aria-selected="true">Correspondances</button>
+    <button type="button" role="tab" id="tab-events" aria-controls="events-panneau" aria-selected="false">Events</button>
+    <button type="button" role="tab" id="tab-logs" aria-controls="logs" aria-selected="false">Logs de test</button>
+  </div>
+
+  <section class="panneau" id="correspondances" role="tabpanel" aria-labelledby="tab-correspondances">
     <h2>Correspondances</h2>
     <p class="vide">ID Planner, prénom et e-mail de notification. Les créateurs sans prénom apparaissent dès qu’ils sont vus sur une carte.</p>
-    <div style="overflow-x:auto">
+    <div class="cadre">
       <table>
         <thead>
           <tr><th>ID Planner</th><th>Prénom</th><th>E-mail</th><th>Rôles</th><th></th></tr>
@@ -81,14 +123,17 @@
     </form>
     <div id="annuaire-statut" role="status"></div>
   </section>
-  <section>
+
+  <section class="panneau" id="events-panneau" role="tabpanel" aria-labelledby="tab-events" hidden>
     <h2>Events</h2>
     <div id="events" class="liste"><p class="vide">Aucun événement pour le moment.</p></div>
   </section>
-  <section>
+
+  <section class="panneau" id="logs" role="tabpanel" aria-labelledby="tab-logs" hidden>
     <h2>Logs de test</h2>
     <div id="notifs" class="liste"><p class="vide">Aucune notification de test pour le moment.</p></div>
   </section>
+
   <script>
     const LIBELLES = {
       carte_deplacee: 'Déplacement',
@@ -101,11 +146,38 @@
     };
     const RAISONS = {
       carte_deplacee: 'Déplacement de colonne',
+      carte_attribuee: 'Attribution',
+      carte_desattribuee: 'Retrait d\'attribution',
+      carte_nouvelle: 'Nouvelle carte',
+      carte_retiree: 'Carte retirée',
+      carte_renommee: 'Renommage',
+      carte_modifiee: 'Modifications de carte',
       mention_conversation: 'Mention dans la conversation',
       reponse_teams: 'Réponse Teams → conversation Planner'
     };
     const $ = (id) => document.getElementById(id);
     const heure = (iso) => new Date(iso).toLocaleString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit', day: '2-digit', month: '2-digit' });
+    const ONGLETS = [
+      { tab: 'tab-correspondances', panneau: 'correspondances', hash: 'correspondances' },
+      { tab: 'tab-events', panneau: 'events-panneau', hash: 'events' },
+      { tab: 'tab-logs', panneau: 'logs', hash: 'logs' }
+    ];
+
+    function ouvrirOnglet(hash) {
+      const cible = ONGLETS.find((o) => o.hash === hash) || ONGLETS[0];
+      for (const o of ONGLETS) {
+        const actif = o.hash === cible.hash;
+        $(o.tab).setAttribute('aria-selected', String(actif));
+        $(o.panneau).hidden = !actif;
+      }
+      if (location.hash.slice(1) !== cible.hash) history.replaceState(null, '', '#' + cible.hash);
+    }
+
+    for (const o of ONGLETS) {
+      $(o.tab).onclick = () => ouvrirOnglet(o.hash);
+    }
+    window.addEventListener('hashchange', () => ouvrirOnglet(location.hash.slice(1)));
+    ouvrirOnglet(location.hash.slice(1));
 
     function texte(e) {
       if (e.type === 'carte_deplacee') return `${e.titre} est passée de « ${e.ancienStatut} » à « ${e.nouveauStatut} »`;
@@ -151,21 +223,38 @@
       return a;
     }
 
+    function grouperEvents(events) {
+      const groupes = [];
+      const index = new Map();
+      for (const e of events) {
+        const cle = `${e.lot || e.date}|${e.carteId || e.titre}`;
+        if (!index.has(cle)) {
+          const groupe = { date: e.date, titre: e.titre, createur: e.createur, lignes: [] };
+          index.set(cle, groupe);
+          groupes.push(groupe);
+        }
+        const groupe = index.get(cle);
+        groupe.lignes.push(`${LIBELLES[e.type] || e.type} · ${texte(e)}`);
+        if (e.createur) groupe.createur = e.createur;
+      }
+      return groupes;
+    }
+
     function afficherEvents(events) {
       if (!events.length) {
         $('events').innerHTML = '<p class="vide">Aucun événement pour le moment. Le premier passage sert d\'instantané : bougez ou attribuez une carte dans Planner, puis cliquez sur Rafraîchir.</p>';
         return;
       }
-      $('events').replaceChildren(...events.map((e) => carte(
-        `${heure(e.date)} · ${LIBELLES[e.type] || e.type}`,
-        texte(e),
-        e.createur ? `Créateur : ${e.createur}` : ''
+      $('events').replaceChildren(...grouperEvents(events).map((g) => carte(
+        heure(g.date),
+        g.titre,
+        `${g.lignes.join(' · ')}${g.createur ? ' · Créateur : ' + g.createur : ''}`
       )));
     }
 
     function afficherNotifs(notifs) {
       if (!notifs.length) {
-        $('notifs').innerHTML = '<p class="vide">Aucune notification de test. Un déplacement de carte préparera un log pour chaque personne assignée.</p>';
+        $('notifs').innerHTML = '<p class="vide">Aucune notification de test. Les changements d\'une même carte sont regroupés dans un seul message par destinataire.</p>';
         return;
       }
       $('notifs').replaceChildren(...notifs.map((n) => {
@@ -176,7 +265,7 @@
         return carte(
           `${heure(n.date)} · ${RAISONS[n.raison] || n.raison} · test, non envoyé`,
           dest,
-          `${n.message || ''}${createur}`
+          `${(n.message || '').replace(/\n/g, ' · ')}${createur}`
         );
       }));
     }
@@ -210,6 +299,7 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ plannerId: p.plannerId, prenom: prenom.value, email: email.value, roles: p.roles || [] })
           });
+          if (siDeconnecte(res)) return;
           const data = await res.json();
           if (!res.ok) throw new Error(data.erreur || 'Enregistrement impossible');
           direAnnuaire(`Correspondance enregistrée pour ${data.prenom || data.plannerId}.`);
@@ -229,8 +319,17 @@
       return tr;
     }
 
+    function siDeconnecte(res) {
+      if (res.status === 401) {
+        location.href = '/login';
+        return true;
+      }
+      return false;
+    }
+
     async function chargerPersonnes() {
       const res = await fetch('/api/personnes');
+      if (siDeconnecte(res)) return;
       const personnes = await res.json();
       personnes.sort((a, b) => Number(!a.prenom) - Number(!b.prenom) || String(a.prenom || a.plannerId).localeCompare(String(b.prenom || b.plannerId), 'fr'));
       $('personnes').replaceChildren(...personnes.map(lignePersonne));
@@ -247,6 +346,7 @@
           email: $('nouvel-email').value
         })
       });
+      if (siDeconnecte(res)) return;
       const data = await res.json();
       if (!res.ok) return direAnnuaire(data.erreur || 'Ajout impossible');
       $('ajout').reset();
@@ -257,6 +357,7 @@
     async function charger() {
       try {
         const res = await fetch('/api/events');
+        if (siDeconnecte(res)) return;
         const data = await res.json();
         $('statut').textContent = statut(data.status || {});
         afficherEvents(data.events || []);
