@@ -205,9 +205,12 @@
           : (p.conversations === 'partiel' || p.conversations === 'erreur'
             ? ` Conversations de tâche en erreur${p.conversationErreur ? ' : ' + p.conversationErreur : ''}.`
             : ''));
+      const chats = p.chats === 'interdit'
+        ? ' Les nouveaux commentaires Planner passent par le chat de tâche, inaccessible avec les droits application.'
+        : (p.chats === 'ok' ? ' Chat de tâche lisible.' : '');
       const sync = p.premier ? 'premier instantané enregistré, les prochains changements apparaîtront ici' : `${p.nouveaux || 0} nouvel(s) événement(s)`;
       const prochaine = p.prochaineLecture ? ` Prochaine lecture automatique à ${heure(p.prochaineLecture)}.` : '';
-      return `Planner lu à ${heure(p.at)} · ${p.cartes} cartes · ${sync}. Lecture automatique toutes les heures de 9h à 18h.${prochaine} Stockage : ${s.stockage}.${conv} Mode test : aucun envoi Teams.`;
+      return `Planner lu à ${heure(p.at)} · ${p.cartes} cartes · ${sync}. Lecture automatique toutes les heures de 9h à 18h.${prochaine} Stockage : ${s.stockage}.${conv}${chats} Mode test : aucun envoi Teams.`;
     }
 
     let nomsConnus = {};
@@ -215,6 +218,13 @@
     function nomAffiche(valeur) {
       if (!valeur) return '';
       return nomsConnus[valeur] || valeur;
+    }
+
+    function texteCommentaire(message) {
+      return String(message || '')
+        .replace(/\s*Répondre dans le Planificateur Microsoft[\s\S]*$/i, '')
+        .replace(/\s*Vous pouvez également répondre à ce courrier[\s\S]*$/i, '')
+        .trim();
     }
 
     function carte(meta, titre, detail) {
@@ -264,7 +274,7 @@
         exp.className = 'expediteur';
         exp.textContent = nomAffiche(n.commentaire?.auteur || n.auteur || 'Quelqu’un');
         const msg = document.createElement('div');
-        msg.textContent = n.commentaire?.message || n.message || '';
+        msg.textContent = texteCommentaire(n.commentaire?.message || n.message || '');
         bloc.append(exp, msg);
         a.append(bloc);
       }
@@ -292,7 +302,7 @@
         if (e.type === 'conversation_message') {
           groupe.commentaire = {
             auteur: nomAffiche(e.auteur) || e.auteur || 'Quelqu’un',
-            message: e.message || ''
+            message: texteCommentaire(e.message || '')
           };
         } else {
           groupe.lignes.push(texte({ ...e, personne: nomAffiche(e.personne), createur: nomAffiche(e.createur) }));
@@ -325,8 +335,11 @@
       const tickets = [];
       const vus = new Set();
       for (const n of notifs) {
-        const cle = `${n.date}|${n.carteId}|${n.raison}|${n.message}`;
-        if (vus.has(cle) && n.raison !== 'conversation_message' && n.raison !== 'mention_conversation') continue;
+        const commentaire = n.raison === 'conversation_message' || n.raison === 'mention_conversation';
+        const cle = commentaire
+          ? `${n.carteId}|${n.commentaire?.auteur || n.auteur || ''}|${texteCommentaire(n.commentaire?.message || n.message || '')}`
+          : `${n.date}|${n.carteId}|${n.raison}|${n.message}`;
+        if (vus.has(cle)) continue;
         vus.add(cle);
         tickets.push(ticket(n));
       }

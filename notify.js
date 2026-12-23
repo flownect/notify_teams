@@ -102,6 +102,8 @@ function texteBrut(html) {
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/\s+/g, ' ')
+    .replace(/\s*Répondre dans le Planificateur Microsoft[\s\S]*$/i, '')
+    .replace(/\s*Vous pouvez également répondre à ce courrier[\s\S]*$/i, '')
     .trim();
 }
 

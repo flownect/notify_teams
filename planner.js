@@ -4,6 +4,7 @@
 // Sinon: assignees.json (même table que le dashboard Studio).
 
 const GRAPH = 'https://graph.microsoft.com/v1.0';
+const GRAPH_BETA = 'https://graph.microsoft.com/beta';
 const OBLIGATOIRES = ['MS_TENANT_ID', 'MS_CLIENT_ID', 'MS_CLIENT_SECRET', 'MS_PLANNER_PLAN_ID'];
 
 function manquantes(env) {
@@ -143,6 +144,19 @@ function createPlanner({ env, fetch: http = fetch, annuaire = null }) {
     }));
   }
 
+  async function lireMessages(taskId) {
+    const messages = await graphGetAll(`${GRAPH_BETA}/planner/tasks/${encodeURIComponent(taskId)}/messages`);
+    return messages
+      .filter((m) => !m.deletedTime)
+      .map((m) => ({
+        id: m.id,
+        date: m.createdDateTime || null,
+        auteurId: m.createdBy?.user?.id || null,
+        auteur: m.createdBy?.user?.displayName || m.createdBy?.user?.id || null,
+        html: m.content || ''
+      }));
+  }
+
   async function repondreConversation(threadId, texte) {
     if (!groupeId) throw new Error('Groupe Planner introuvable');
     const token = await getToken();
@@ -161,7 +175,7 @@ function createPlanner({ env, fetch: http = fetch, annuaire = null }) {
     }
   }
 
-  return { lirePlan, lirePosts, repondreConversation, noms: nomsCourants };
+  return { lirePlan, lirePosts, lireMessages, repondreConversation, noms: nomsCourants };
 }
 
 module.exports = { createPlanner, manquantes, nomsAssignes, nomPersonne, OBLIGATOIRES };

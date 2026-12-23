@@ -60,6 +60,31 @@ test('détecte une mention dans une conversation', () => {
   const mentions = mentionsDans('@Sami tu peux regarder ?', { u1: 'Sami', u2: 'Nelly' });
   assert.equal(texte.includes('Sami'), true);
   assert.deepEqual(mentions, [{ id: 'u1', nom: 'Sami' }]);
+  assert.equal(
+    texteBrut('BON COURAGE Répondre dans le Planificateur Microsoft Vous pouvez également répondre à ce courrier.'),
+    'BON COURAGE'
+  );
+});
+
+test('un message du chat de tâche est journalisé', async () => {
+  const store = memoryStore();
+  await store.init();
+  const lecture = { t1: carte({ assigneeIds: ['u1'], assigneeNames: ['Sami'] }) };
+  const watch = createWatch({
+    planner: {
+      lirePlan: async () => lecture,
+      lireMessages: async () => [{ id: 'm1', auteurId: 'u2', auteur: 'u2', html: 'ok' }],
+      noms: () => ({ u1: 'Sami', u2: 'Jérome' })
+    },
+    store,
+    env: {},
+    log: { log() {}, error() {} }
+  });
+  await watch.sync();
+  const events = await store.listerEvenements();
+  assert.equal(events[0].type, 'conversation_message');
+  assert.equal(events[0].message, 'ok');
+  assert.equal(events[0].auteur, 'Jérome');
 });
 
 test('détecte un déplacement de colonne', () => {

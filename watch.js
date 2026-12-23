@@ -133,6 +133,7 @@ function createWatch({ planner, store, env, log = console, annuaire = null }) {
     ok: false, at: null, erreur: null, cartes: 0, premier: true,
     conversations: 'inconnu',
     conversationErreur: null,
+    chats: 'inconnu',
     prochaineLecture: null,
     fenetre: '9h-18h'
   };
@@ -144,6 +145,7 @@ function createWatch({ planner, store, env, log = console, annuaire = null }) {
     const event = evenement('conversation_message', carte, {
       auteur: post.auteur || null,
       message: texte,
+      postId: post.id || null,
       nouveauStatut: carte.bucketName
     });
     await store.ajouterEvenement(event);
@@ -209,6 +211,48 @@ function createWatch({ planner, store, env, log = console, annuaire = null }) {
     return derniereErreur ? 'erreur' : 'ok';
   }
 
+  async function suivreChats(cartes, premier) {
+    if (!planner.lireMessages) return 'indisponible';
+    const avant = await store.lireFils();
+    const fils = { ...(avant || {}) };
+    const noms = typeof planner.noms === 'function' ? await planner.noms() : {};
+    let lues = 0;
+    try {
+      for (const carte of Object.values(cartes)) {
+        let messages;
+        try {
+          messages = await planner.lireMessages(carte.id);
+        } catch (e) {
+          if (e.status === 404) continue;
+          throw e;
+        }
+        const cle = `chat:${carte.id}`;
+        const connus = new Set(avant?.[cle] || []);
+        fils[cle] = messages.map((m) => m.id);
+        lues += 1;
+        for (const message of messages) {
+          if (connus.has(message.id)) continue;
+          await journaliserConversation(carte, {
+            ...message,
+            auteur: noms[message.auteurId] || message.auteur,
+            texte: texteBrut(message.html)
+          });
+        }
+      }
+      if (lues) await store.ecrireFils(fils);
+      return 'ok';
+    } catch (e) {
+      if (e.status === 403 || e.status === 401) {
+        dernier.conversationErreur = e.message;
+        log.log('Chat de tâche inaccessible avec les droits application');
+        return 'interdit';
+      }
+      dernier.conversationErreur = e.message;
+      log.error('Chat Planner :', e.message);
+      return 'erreur';
+    }
+  }
+
   async function sync() {
     if (enCours) return enCours;
     enCours = (async () => {
@@ -238,6 +282,7 @@ function createWatch({ planner, store, env, log = console, annuaire = null }) {
           }
         }
         const conversations = await suivreConversations(cartes, avant, premier);
+        const chats = await suivreChats(cartes, premier);
         await store.ecrireSnapshot(cartes);
         dernier = {
           ok: true,
@@ -247,6 +292,7 @@ function createWatch({ planner, store, env, log = console, annuaire = null }) {
           premier,
           nouveaux: events.length,
           conversations,
+          chats,
           conversationErreur: dernier.conversationErreur || null
         };
         if (premier) log.log(`Planner : premier instantané, ${dernier.cartes} cartes, aucun événement.`);
