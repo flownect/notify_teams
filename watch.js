@@ -175,14 +175,15 @@ function createWatch({ planner, store, env, log = console, annuaire = null }) {
     }
     const avant = await store.lireFils();
     const fils = {};
+    const ignorerHistorique = premier && !avant;
     try {
       for (const carte of Object.values(cartes)) {
         if (!carte.conversationThreadId) continue;
         const posts = await planner.lirePosts(carte.conversationThreadId);
         const ids = posts.map((p) => p.id);
         fils[carte.conversationThreadId] = ids;
-        if (premier || !avant) continue;
-        const connus = new Set(avant[carte.conversationThreadId] || []);
+        if (ignorerHistorique) continue;
+        const connus = new Set(avant?.[carte.conversationThreadId] || []);
         for (const post of posts) {
           if (connus.has(post.id)) continue;
           await journaliserConversation(carte, post);
@@ -229,7 +230,7 @@ function createWatch({ planner, store, env, log = console, annuaire = null }) {
             log.log(`Notif test → ${n.destinataire || 'aucun'} : ${n.message}`);
           }
         }
-        const conversations = await suivreConversations(cartes, avant, premier || !(await store.lireFils()));
+        const conversations = await suivreConversations(cartes, avant, premier);
         await store.ecrireSnapshot(cartes);
         dernier = {
           ok: true,

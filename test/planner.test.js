@@ -166,6 +166,40 @@ test('une conversation de tâche est journalisée même sans lecture des posts',
   assert.equal(notifs[0].commentaire.message, 'Conversation de tâche démarrée');
 });
 
+test('quand les commentaires deviennent lisibles, les messages existants sont journalisés', async () => {
+  const store = memoryStore();
+  await store.init();
+  let lecture = { t1: carte({ assigneeIds: ['u1'], assigneeNames: ['Sami'], conversationThreadId: 'fil-1' }) };
+  let autorise = false;
+  const watch = createWatch({
+    planner: {
+      lirePlan: async () => lecture,
+      lirePosts: async () => {
+        if (!autorise) {
+          const err = new Error('Denied');
+          err.status = 403;
+          throw err;
+        }
+        return [{ id: 'p1', auteur: 'Sacha', html: 'On valide la campagne' }];
+      },
+      noms: () => ({ u1: 'Sami' })
+    },
+    store,
+    env: {},
+    log: { log() {}, error() {} }
+  });
+  await watch.sync();
+  autorise = true;
+  await watch.sync();
+  const events = await store.listerEvenements();
+  assert.equal(events[0].type, 'conversation_message');
+  assert.equal(events[0].auteur, 'Sacha');
+  assert.equal(events[0].message, 'On valide la campagne');
+  const notifs = await store.listerNotifs();
+  assert.equal(notifs[0].commentaire.auteur, 'Sacha');
+  assert.equal(notifs[0].commentaire.message, 'On valide la campagne');
+});
+
 test('la lecture Planner suit la fenêtre 9h-18h', () => {
   assert.equal(dansFenetre(new Date('2026-12-23T07:30:00.000Z')), false);
   assert.equal(dansFenetre(new Date('2026-12-23T08:00:00.000Z')), true);

@@ -119,7 +119,15 @@ function createPlanner({ env, fetch: http = fetch, annuaire = null }) {
 
   async function lirePosts(threadId) {
     if (!groupeId) throw new Error('Groupe Planner introuvable');
-    const posts = await graphGetAll(`/groups/${encodeURIComponent(groupeId)}/threads/${encodeURIComponent(threadId)}/posts`);
+    const chemin = `/groups/${encodeURIComponent(groupeId)}/threads/${encodeURIComponent(threadId)}/posts`;
+    let posts;
+    try {
+      posts = await graphGetAll(chemin);
+    } catch (e) {
+      if (e.status !== 403) throw e;
+      jeton = null;
+      posts = await graphGetAll(chemin);
+    }
     return posts.map((p) => ({
       id: p.id,
       date: p.createdDateTime || p.receivedDateTime || null,
